@@ -13,9 +13,19 @@ const {
   actualizarCultivo,
   eliminarCultivo,
 } = require('../controllers/cultivoController');
+const uploadCultivoImage = require('../middleware/cultivoImageUpload');
+const {
+  obtenerImagenesCultivo,
+  agregarImagenCultivo,
+  obtenerArchivoImagen,
+} = require('../controllers/cultivoImagenController');
 
 router.use(protect);
 router.use(autorizarArea('cultivos'));
+
+router.get('/imagenes/:imagenId/archivo', obtenerArchivoImagen);
+router.get('/:id/imagenes', obtenerImagenesCultivo);
+router.post('/:id/imagenes', uploadCultivoImage, agregarImagenCultivo);
 
 router
   .route('/')

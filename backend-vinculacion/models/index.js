@@ -4,6 +4,7 @@ const Ganado = require('./Ganado');
 const Registro = require('./Registro');
 const Finca = require('./Finca');
 const Lote = require('./Lote');
+const CultivoImagen = require('./CultivoImagen');
 
 // Relaciones Finca - Usuario
 Finca.hasMany(Usuario, { foreignKey: 'fincaId', as: 'usuarios' });
@@ -23,6 +24,12 @@ Lote.belongsTo(Usuario, { foreignKey: 'creadoPorId', as: 'creadoPor' });
 // Relaciones Lote - Cultivo (amarrado obligatorio)
 Lote.hasMany(Cultivo, { foreignKey: 'loteId', as: 'cultivos' });
 Cultivo.belongsTo(Lote, { foreignKey: 'loteId', as: 'lote' });
+Cultivo.hasMany(CultivoImagen, { foreignKey: 'cultivoId', as: 'imagenes' });
+CultivoImagen.belongsTo(Cultivo, { foreignKey: 'cultivoId', as: 'cultivo' });
+Finca.hasMany(CultivoImagen, { foreignKey: 'fincaId', as: 'imagenesCultivo' });
+CultivoImagen.belongsTo(Finca, { foreignKey: 'fincaId', as: 'finca' });
+Usuario.hasMany(CultivoImagen, { foreignKey: 'subidoPorId', as: 'imagenesCultivoSubidas' });
+CultivoImagen.belongsTo(Usuario, { foreignKey: 'subidoPorId', as: 'subidoPor' });
 
 // Relaciones Lote - Ganado (amarrado obligatorio)
 Lote.hasMany(Ganado, { foreignKey: 'loteId', as: 'ganado' });
@@ -66,5 +73,6 @@ module.exports = {
   Ganado,
   Registro,
   Finca,
-  Lote
+  Lote,
+  CultivoImagen,
 };
