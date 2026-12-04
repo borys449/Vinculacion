@@ -1,6 +1,6 @@
 import { AlertaBiologica, calcularEdadMeses } from './bovinos';
 
-export const ESPECIES_OVIPARAS = [
+export const ESPECIES_AVICOLAS = [
   { value: 'gallina', label: 'Gallina' },
   { value: 'pato', label: 'Pato' },
   { value: 'pavo', label: 'Pavo' },
@@ -8,12 +8,12 @@ export const ESPECIES_OVIPARAS = [
   { value: 'ganso', label: 'Ganso' },
 ] as const;
 
-export type EspecieOvipara = (typeof ESPECIES_OVIPARAS)[number]['value'];
-export type PropositoOviparo = 'huevos' | 'carne' | 'doble_proposito' | 'reproduccion';
+export type EspecieAvicola = (typeof ESPECIES_AVICOLAS)[number]['value'];
+export type PropositoAvicola = 'huevos' | 'carne' | 'doble_proposito' | 'reproduccion';
 
 export const PROPOSITOS_POR_ESPECIE: Record<
-  EspecieOvipara,
-  { value: PropositoOviparo; label: string }[]
+  EspecieAvicola,
+  { value: PropositoAvicola; label: string }[]
 > = {
   gallina: [
     { value: 'huevos', label: 'Producción de huevos' },
@@ -45,8 +45,8 @@ export const PROPOSITOS_POR_ESPECIE: Record<
 const CRIOLLA = 'Criollo / Mestizo';
 
 export const RAZAS_POR_ESPECIE_Y_PROPOSITO: Record<
-  EspecieOvipara,
-  Partial<Record<PropositoOviparo, string[]>>
+  EspecieAvicola,
+  Partial<Record<PropositoAvicola, string[]>>
 > = {
   gallina: {
     huevos: ['Leghorn', 'Lohmann Brown', 'Hy-Line Brown', 'Isa Brown', 'Rhode Island Red', CRIOLLA],
@@ -81,7 +81,7 @@ export const RAZAS_POR_ESPECIE_Y_PROPOSITO: Record<
   },
 };
 
-export const EDAD_INICIO_POSTURA_MESES: Record<EspecieOvipara, number> = {
+export const EDAD_INICIO_POSTURA_MESES: Record<EspecieAvicola, number> = {
   gallina: 5,
   pato: 6,
   pavo: 7,
@@ -90,7 +90,7 @@ export const EDAD_INICIO_POSTURA_MESES: Record<EspecieOvipara, number> = {
 };
 
 const PARAMETROS_BIOLOGICOS: Record<
-  EspecieOvipara,
+  EspecieAvicola,
   {
     pollueloHastaMeses: number;
     crecimientoHastaMeses: number;
@@ -148,21 +148,21 @@ const PARAMETROS_BIOLOGICOS: Record<
   },
 };
 
-export interface EvaluacionOviparo {
+export interface EvaluacionAvicola {
   edadMeses: number | null;
   etapa: string;
   postura: string | null;
   alertas: AlertaBiologica[];
 }
 
-export function validarPesoEdadOviparo(params: {
-  especie: EspecieOvipara;
+export function validarPesoEdadAvicola(params: {
+  especie: EspecieAvicola;
   fechaNacimiento: string;
   sexo: 'macho' | 'hembra';
   peso: number | null | undefined;
-  proposito?: PropositoOviparo | '';
+  proposito?: PropositoAvicola | '';
   raza?: string;
-}): EvaluacionOviparo {
+}): EvaluacionAvicola {
   const edadMeses = calcularEdadMeses(params.fechaNacimiento);
   if (edadMeses === null) {
     return { edadMeses: null, etapa: '', postura: null, alertas: [] };
