@@ -98,14 +98,15 @@ module.exports = {
   down: async (queryInterface) => {
     const registroColumns = await queryInterface.describeTable('registros');
     if (registroColumns.cosechaId) await queryInterface.removeColumn('registros', 'cosechaId');
+
     const tables = (await queryInterface.showAllTables()).map((table) => typeof table === 'string' ? table : table.tableName);
     if (tables.includes('cosechas_cultivo')) await queryInterface.dropTable('cosechas_cultivo');
-    const tables = (await queryInterface.showAllTables()).map((table) => typeof table === 'string' ? table : table.tableName);
+
     if (tables.includes('cultivos')) {
       const cultivoColumns = await queryInterface.describeTable('cultivos');
       const indices = await queryInterface.showIndex('cultivos');
       if (indices.some((index) => index.name === 'cultivos_nombre_normalizado_finca')) {
-      await queryInterface.removeIndex('cultivos', 'cultivos_nombre_normalizado_finca');
+        await queryInterface.removeIndex('cultivos', 'cultivos_nombre_normalizado_finca');
       }
       if (cultivoColumns.nombreNormalizado) await queryInterface.removeColumn('cultivos', 'nombreNormalizado');
       if (cultivoColumns.tipoCosecha) await queryInterface.removeColumn('cultivos', 'tipoCosecha');
