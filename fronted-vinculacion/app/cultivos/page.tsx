@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -19,6 +19,13 @@ import {
   Cultivo,
 } from '@/services/cultivo.service';
 import { fincaService, Lote } from '@/services/finca.service';
+import {
+  AreaUnit,
+  calculatePolygonAreaSquareMeters,
+  convertAreaToSquareMeters,
+  convertSquareMetersToArea,
+  formatAreaUnitLabel,
+} from '@/utils/geoSpatial';
 import { FiPlus, FiEdit, FiTrash2, FiSearch } from 'react-icons/fi';
 import { format } from 'date-fns';
 
@@ -48,12 +55,16 @@ export default function CultivosPage() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCultivo, setEditingCultivo] = useState<Cultivo | null>(null);
+  const [areaBaseM2, setAreaBaseM2] = useState<number | null>(null);
   const [search, setSearch] = useState('');
 
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
+    getValues,
+    control,
     formState: { errors },
   } = useForm<CultivoSchemaType>({
     resolver: zodResolver(cultivoSchema),
@@ -135,15 +146,82 @@ export default function CultivosPage() {
     }
   };
 
+  const selectedLoteId = useWatch({ control, name: 'loteId' });
+  const selectedLote = lotes.find((l) => String(l.id) === String(selectedLoteId || ''));
+  const selectedLoteHasGeometry =
+    !!selectedLote && calculatePolygonAreaSquareMeters(selectedLote.geometria) > 0;
+  const isAreaLocked = !selectedLoteId || selectedLoteHasGeometry || (areaBaseM2 !== null && areaBaseM2 > 0);
+
+  const handleLoteChange = (loteIdValue: string) => {
+    if (!loteIdValue) {
+      setAreaBaseM2(null);
+      setValue('area', 0);
+      return;
+    }
+
+    const lote = lotes.find((l) => String(l.id) === String(loteIdValue));
+    if (!lote) {
+      setAreaBaseM2(null);
+      return;
+    }
+
+    const areaM2 = calculatePolygonAreaSquareMeters(lote.geometria);
+    if (areaM2 > 0) {
+      setAreaBaseM2(areaM2);
+      const unidadActual = (getValues('unidad') as AreaUnit) || 'hectareas';
+      const converted = convertSquareMetersToArea(areaM2, unidadActual);
+      setValue('area', converted, { shouldValidate: true, shouldDirty: true });
+    } else {
+      setAreaBaseM2(null);
+    }
+  };
+
+  const handleUnidadChange = (newUnit: AreaUnit, prevUnit: AreaUnit) => {
+    if (!newUnit) return;
+
+    let baseM2 = areaBaseM2;
+    if (baseM2 === null || baseM2 <= 0) {
+      const currentArea = Number(getValues('area'));
+      if (currentArea > 0) {
+        baseM2 = convertAreaToSquareMeters(currentArea, prevUnit);
+        setAreaBaseM2(baseM2);
+      }
+    }
+
+    if (baseM2 !== null && baseM2 > 0) {
+      const converted = convertSquareMetersToArea(baseM2, newUnit);
+      setValue('area', converted, { shouldValidate: true, shouldDirty: true });
+    }
+  };
+
   const handleEdit = (cultivo: Cultivo) => {
     setEditingCultivo(cultivo);
+    const loteId = cultivo.loteId;
+    const lote = lotes.find((l) => l.id === loteId);
+    const loteAreaM2 = lote ? calculatePolygonAreaSquareMeters(lote.geometria) : 0;
+    const savedArea = Number(cultivo.area);
+
+    if (loteAreaM2 > 0) {
+      const expectedFromLote = convertSquareMetersToArea(loteAreaM2, cultivo.unidad);
+      const matchesLote = Math.abs(expectedFromLote - savedArea) < 0.01;
+      setAreaBaseM2(
+        matchesLote || savedArea <= 0
+          ? loteAreaM2
+          : convertAreaToSquareMeters(savedArea, cultivo.unidad)
+      );
+    } else if (savedArea > 0) {
+      setAreaBaseM2(convertAreaToSquareMeters(savedArea, cultivo.unidad));
+    } else {
+      setAreaBaseM2(null);
+    }
+
     reset({
       nombre: cultivo.nombre,
       tipo: cultivo.tipo as any,
-      area: cultivo.area,
+      area: savedArea,
       unidad: cultivo.unidad as any,
       ubicacion: cultivo.ubicacion,
-      loteId: (cultivo as any).loteId || undefined,
+      loteId: loteId || undefined,
       fechaSiembra: cultivo.fechaSiembra ? cultivo.fechaSiembra.split('T')[0] : '',
       fechaCosechaEstimada: cultivo.fechaCosechaEstimada ? cultivo.fechaCosechaEstimada.split('T')[0] : '',
       estado: cultivo.estado as any,
@@ -156,6 +234,7 @@ export default function CultivosPage() {
   const handleCloseModal = () => {
     setModalOpen(false);
     setEditingCultivo(null);
+    setAreaBaseM2(null);
     reset({
       nombre: '',
       tipo: 'vegetal',
@@ -181,7 +260,7 @@ export default function CultivosPage() {
     {
       key: 'area',
       label: 'Área',
-      render: (value: number, row: Cultivo) => `${value} ${row.unidad}`,
+      render: (value: number, row: Cultivo) => `${Number(value)} ${formatAreaUnitLabel(row.unidad)}`,
     },
     { key: 'ubicacion', label: 'Ubicación' },
     {
@@ -302,43 +381,87 @@ export default function CultivosPage() {
                 required
               />
 
-              <Input
-                label="Área"
-                type="number"
-                step="0.01"
-                error={errors.area?.message}
-                {...register('area', { valueAsNumber: true })}
-                required
-              />
+              {(() => {
+                const loteField = register('loteId');
+                const unidadField = register('unidad');
 
-              <Select
-                label="Unidad"
-                error={errors.unidad?.message}
-                options={[
-                  { value: 'metros', label: 'Metros cuadrados' },
-                  { value: 'hectareas', label: 'Hectáreas' },
-                ]}
-                {...register('unidad')}
-                required
-              />
+                return (
+                  <>
+                    <Select
+                      label="Lote Agrícola (Obligatorio)"
+                      error={errors.loteId?.message}
+                      options={[
+                        {
+                          value: '',
+                          label:
+                            lotes.length === 0
+                              ? 'Sin lotes agrícolas disponibles (cree uno primero)'
+                              : 'Seleccione un lote...',
+                        },
+                        ...lotes.map((l) => {
+                          const m2 = calculatePolygonAreaSquareMeters(l.geometria);
+                          const areaSuffix =
+                            m2 > 0
+                              ? ` — ${convertSquareMetersToArea(m2, 'hectareas')} ha`
+                              : '';
+                          return {
+                            value: String(l.id),
+                            label: `${l.nombre}${areaSuffix}`,
+                          };
+                        }),
+                      ]}
+                      {...loteField}
+                      onChange={(e) => {
+                        loteField.onChange(e);
+                        handleLoteChange(e.target.value);
+                      }}
+                      required
+                    />
 
-              <Input
-                label="Ubicación"
-                error={errors.ubicacion?.message}
-                {...register('ubicacion')}
-                required
-              />
+                    <Input
+                      label="Ubicación"
+                      error={errors.ubicacion?.message}
+                      {...register('ubicacion')}
+                      required
+                    />
 
-              <Select
-                label="Lote Agrícola (Obligatorio)"
-                error={errors.loteId?.message}
-                options={[
-                  { value: '', label: lotes.length === 0 ? 'Sin lotes agrícolas disponibles (cree uno primero)' : 'Seleccione un lote...' },
-                  ...lotes.map((l) => ({ value: String(l.id), label: `${l.nombre} (ID: ${l.id})` })),
-                ]}
-                {...register('loteId')}
-                required
-              />
+                    <div>
+                      <Input
+                        label="Área (según el lote)"
+                        type="number"
+                        step="any"
+                        readOnly={isAreaLocked}
+                        className={isAreaLocked ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : ''}
+                        error={errors.area?.message}
+                        {...register('area', { valueAsNumber: true })}
+                        required
+                      />
+                      <p className="mt-1 text-xs text-gray-500">
+                        {areaBaseM2 && areaBaseM2 > 0
+                          ? `Superficie fija del lote (${Math.round(areaBaseM2 * 100) / 100} m²). Solo puedes cambiar la unidad de medida.`
+                          : 'Selecciona un lote agrícola para autocompletar automáticamente su área.'}
+                      </p>
+                    </div>
+
+                    <Select
+                      label="Unidad"
+                      error={errors.unidad?.message}
+                      options={[
+                        { value: 'metros', label: 'Metros cuadrados (m²)' },
+                        { value: 'hectareas', label: 'Hectáreas (ha)' },
+                        { value: 'kilometros', label: 'Kilómetros cuadrados (km²)' },
+                      ]}
+                      {...unidadField}
+                      onChange={(e) => {
+                        const prevUnit = (getValues('unidad') as AreaUnit) || 'hectareas';
+                        unidadField.onChange(e);
+                        handleUnidadChange(e.target.value as AreaUnit, prevUnit);
+                      }}
+                      required
+                    />
+                  </>
+                );
+              })()}
 
               <Select
                 label="Estado"

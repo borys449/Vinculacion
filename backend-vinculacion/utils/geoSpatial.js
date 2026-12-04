@@ -374,6 +374,62 @@ function clampAndAdaptPolygonToFincaAndLotes(loteCoords, fincaCoords, lotesExist
   return cleaned;
 }
 
+const AREA_UNIT_FACTORS = {
+  metros: 1,
+  hectareas: 10000,
+  kilometros: 1000000,
+};
+
+const AREA_UNIT_DECIMALS = {
+  metros: 2,
+  hectareas: 4,
+  kilometros: 6,
+};
+
+/**
+ * Calcula el área geodésica aproximada en metros cuadrados (m²) de un polígono GeoJSON.
+ */
+function calculatePolygonAreaSquareMeters(geoJson) {
+  const coords = extractPolygonCoordinates(geoJson);
+  if (!coords || coords.length < 4) return 0;
+
+  const EARTH_RADIUS = 6378137;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  let total = 0;
+
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p1 = coords[i];
+    const p2 = coords[i + 1];
+    total +=
+      toRad(p2[0] - p1[0]) *
+      (2 + Math.sin(toRad(p1[1])) + Math.sin(toRad(p2[1])));
+  }
+
+  return Math.abs((total * EARTH_RADIUS * EARTH_RADIUS) / 2);
+}
+
+/**
+ * Convierte una superficie en m² a la unidad indicada ('metros' | 'hectareas' | 'kilometros').
+ */
+function convertSquareMetersToArea(areaM2, unidad = 'hectareas') {
+  if (!Number.isFinite(areaM2) || areaM2 <= 0) return 0;
+  const factor = AREA_UNIT_FACTORS[unidad] || AREA_UNIT_FACTORS.hectareas;
+  const decimals = AREA_UNIT_DECIMALS[unidad] ?? 4;
+  const converted = areaM2 / factor;
+  const factorPow = Math.pow(10, decimals);
+  return Math.round(converted * factorPow) / factorPow;
+}
+
+/**
+ * Convierte un área en su unidad actual a metros cuadrados (m²).
+ */
+function convertAreaToSquareMeters(area, unidad = 'hectareas') {
+  const numericArea = Number(area);
+  if (!Number.isFinite(numericArea) || numericArea <= 0) return 0;
+  const factor = AREA_UNIT_FACTORS[unidad] || AREA_UNIT_FACTORS.hectareas;
+  return numericArea * factor;
+}
+
 module.exports = {
   extractPolygonCoordinates,
   isPointInPolygon,
@@ -385,4 +441,7 @@ module.exports = {
   validateLoteInsideFinca,
   validateNoOverlap,
   clampAndAdaptPolygonToFincaAndLotes,
+  calculatePolygonAreaSquareMeters,
+  convertSquareMetersToArea,
+  convertAreaToSquareMeters,
 };

@@ -159,13 +159,13 @@ exports.validateCultivo = [
   body('area')
     .notEmpty()
     .withMessage('El área es requerida')
-    .isFloat({ min: 0.01 })
+    .isFloat({ gt: 0 })
     .withMessage('El área debe ser un número positivo'),
 
   body('unidad')
     .notEmpty()
     .withMessage('La unidad es requerida')
-    .isIn(['metros', 'hectareas'])
+    .isIn(['metros', 'hectareas', 'kilometros'])
     .withMessage('Unidad inválida'),
 
   body('ubicacion')
