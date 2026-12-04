@@ -35,7 +35,7 @@ const Ganado = sequelize.define('Ganado', {
     allowNull: true
   },
   proposito: {
-    type: DataTypes.ENUM('leche', 'huevos', 'carne', 'doble_proposito', 'reproduccion'),
+    type: DataTypes.ENUM('leche', 'huevos', 'carne', 'lana', 'doble_proposito', 'reproduccion'),
     allowNull: true
   },
   produccionEstimadaDiaria: {

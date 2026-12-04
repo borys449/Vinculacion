@@ -1,7 +1,9 @@
 /**
  * Utilidades para Lógica de Negocio de Ganadería y Control Lechero
  */
-const { validarRangosOviparo } = require('./oviparosUtils');
+const { validarRangosAvicola } = require('./avicolasUtils');
+const { validarPesoEdadCaprino } = require('./caprinosUtils');
+const { validarPesoEdadOvino } = require('./ovinosUtils');
 
 /**
  * Calcula la edad en meses a partir de la fecha de nacimiento
@@ -44,7 +46,7 @@ function validarRangosBiologicos({ tipo, especie, sexo, proposito, raza, fechaNa
   const advertencias = [];
   const tipoNormalizado = tipo ? tipo.toLowerCase().trim() : '';
 
-  if (tipoNormalizado === 'oviparo') {
+  if (tipoNormalizado === 'oviparo' || tipoNormalizado === 'avicola') {
     const pesoNum = peso === undefined || peso === null || Number.isNaN(Number.parseFloat(peso))
       ? undefined
       : Number.parseFloat(peso);
@@ -53,12 +55,47 @@ function validarRangosBiologicos({ tipo, especie, sexo, proposito, raza, fechaNa
       return { edadMeses: null, advertencias, errorCritico: true };
     }
 
-    return validarRangosOviparo({
+    return validarRangosAvicola({
       especie,
       sexo,
       proposito,
       raza,
       edadMeses: calcularEdadEnMeses(fechaNacimiento),
+      pesoNum,
+    });
+  }
+
+  if (tipoNormalizado === 'caprino') {
+    const pesoNum = peso === undefined || peso === null || Number.isNaN(Number.parseFloat(peso))
+      ? undefined
+      : Number.parseFloat(peso);
+    if (pesoNum !== undefined && pesoNum < 0) {
+      advertencias.push('El peso no puede ser negativo.');
+      return { edadMeses: null, advertencias, errorCritico: true };
+    }
+
+    return validarPesoEdadCaprino({
+      edadMeses: calcularEdadEnMeses(fechaNacimiento),
+      sexo,
+      proposito,
+      pesoNum,
+    });
+  }
+
+  if (tipoNormalizado === 'ovino') {
+    const pesoNum = peso === undefined || peso === null || Number.isNaN(Number.parseFloat(peso))
+      ? undefined
+      : Number.parseFloat(peso);
+    if (pesoNum !== undefined && pesoNum < 0) {
+      advertencias.push('El peso no puede ser negativo.');
+      return { edadMeses: null, advertencias, errorCritico: true };
+    }
+
+    return validarPesoEdadOvino({
+      edadMeses: calcularEdadEnMeses(fechaNacimiento),
+      sexo,
+      proposito,
+      raza,
       pesoNum,
     });
   }

@@ -39,13 +39,25 @@ import {
   PropositoPorcino,
 } from '@/constants/porcinos';
 import {
-  ESPECIES_OVIPARAS,
+  PROPOSITOS_CAPRINO,
+  RAZAS_POR_PROPOSITO_CAPRINO,
+  validarPesoEdadCaprino,
+  PropositoCaprino,
+} from '@/constants/caprinos';
+import {
+  PROPOSITOS_OVINO,
+  RAZAS_POR_PROPOSITO_OVINO,
+  validarPesoEdadOvino,
+  PropositoOvino,
+} from '@/constants/ovinos';
+import {
+  ESPECIES_AVICOLAS,
   PROPOSITOS_POR_ESPECIE,
   RAZAS_POR_ESPECIE_Y_PROPOSITO,
-  validarPesoEdadOviparo,
-  EspecieOvipara,
-  PropositoOviparo,
-} from '@/constants/oviparos';
+  validarPesoEdadAvicola,
+  EspecieAvicola,
+  PropositoAvicola,
+} from '@/constants/avicolas';
 import {
   FiPlus,
   FiEdit,
@@ -68,6 +80,10 @@ function getErrorMessage(error: unknown): string {
     return error.response?.data?.message || error.message;
   }
   return error instanceof Error ? error.message : 'Error desconocido';
+}
+
+function esTipoAvicola(tipo: Ganado['tipo']): boolean {
+  return tipo === 'avicola' || tipo === 'oviparo';
 }
 
 export default function GanadoPage() {
@@ -240,13 +256,47 @@ export default function GanadoPage() {
       }
       return TODAS_LAS_RAZAS_PORCINAS;
     }
-    if (watchTipo === 'oviparo' && watchEspecie && watchProposito) {
-      return RAZAS_POR_ESPECIE_Y_PROPOSITO[watchEspecie as EspecieOvipara][
-        watchProposito as PropositoOviparo
+    if (watchTipo === 'caprino') {
+      if (watchProposito && RAZAS_POR_PROPOSITO_CAPRINO[watchProposito as PropositoCaprino]) {
+        const razas = RAZAS_POR_PROPOSITO_CAPRINO[watchProposito as PropositoCaprino];
+        const razaCaprinaExistente = editingAnimal?.tipo === 'caprino'
+          && editingAnimal.raza === watchRaza
+          && watchRaza
+          && !razas.includes(watchRaza)
+          ? [watchRaza]
+          : [];
+        return [...razas, ...razaCaprinaExistente];
+      }
+      return [];
+    }
+    if (watchTipo === 'ovino') {
+      if (watchProposito && RAZAS_POR_PROPOSITO_OVINO[watchProposito as PropositoOvino]) {
+        const razas = RAZAS_POR_PROPOSITO_OVINO[watchProposito as PropositoOvino];
+        const razaOvinaExistente = editingAnimal?.tipo === 'ovino'
+          && editingAnimal.raza === watchRaza
+          && watchRaza
+          && !razas.includes(watchRaza)
+          ? [watchRaza]
+          : [];
+        return [...razas, ...razaOvinaExistente];
+      }
+      return [];
+    }
+    if (esTipoAvicola(watchTipo) && watchEspecie && watchProposito) {
+      const razas = RAZAS_POR_ESPECIE_Y_PROPOSITO[watchEspecie as EspecieAvicola][
+        watchProposito as PropositoAvicola
       ] || [];
+      const razaAvicolaExistente = editingAnimal
+        && esTipoAvicola(editingAnimal.tipo)
+        && editingAnimal.raza === watchRaza
+        && watchRaza
+        && !razas.includes(watchRaza)
+        ? [watchRaza]
+        : [];
+      return [...razas, ...razaAvicolaExistente];
     }
     return [];
-  }, [watchTipo, watchEspecie, watchProposito]);
+  }, [watchTipo, watchEspecie, watchProposito, watchRaza, editingAnimal]);
 
   // Validación biológica en tiempo real (Edad vs. Peso)
   const evaluacionBiologicaForm = useMemo(() => {
@@ -270,13 +320,34 @@ export default function GanadoPage() {
       return { edadMeses: res.edadMeses, etapa: res.etapa, alertas: res.alertas };
     }
 
-    if (watchTipo === 'oviparo' && watchEspecie) {
-      const res = validarPesoEdadOviparo({
-        especie: watchEspecie as EspecieOvipara,
+    if (watchTipo === 'caprino') {
+      const res = validarPesoEdadCaprino({
         fechaNacimiento: watchFechaNacimiento,
         sexo: watchSexo,
         peso: pesoAValidar,
-        proposito: watchProposito as PropositoOviparo,
+        proposito: watchProposito as PropositoCaprino,
+      });
+      return { edadMeses: res.edadMeses, etapa: res.etapa, alertas: res.alertas };
+    }
+
+    if (watchTipo === 'ovino') {
+      const res = validarPesoEdadOvino({
+        fechaNacimiento: watchFechaNacimiento,
+        sexo: watchSexo,
+        peso: pesoAValidar,
+        proposito: watchProposito as PropositoOvino,
+        raza: watchRaza,
+      });
+      return { edadMeses: res.edadMeses, etapa: res.etapa, alertas: res.alertas };
+    }
+
+    if (esTipoAvicola(watchTipo) && watchEspecie) {
+      const res = validarPesoEdadAvicola({
+        especie: watchEspecie as EspecieAvicola,
+        fechaNacimiento: watchFechaNacimiento,
+        sexo: watchSexo,
+        peso: pesoAValidar,
+        proposito: watchProposito as PropositoAvicola,
         raza: watchRaza,
       });
       return { edadMeses: res.edadMeses, etapa: res.etapa, postura: res.postura, alertas: res.alertas };
@@ -381,8 +452,9 @@ export default function GanadoPage() {
         observaciones: data.observaciones?.trim() || '',
         pesoInicial: data.pesoInicial || null,
         pesoActual: data.pesoActual || null,
-        especie: data.tipo === 'oviparo' ? data.especie || null : null,
-        proposito: (data.tipo === 'bovino' || data.tipo === 'porcino' || data.tipo === 'oviparo')
+        tipo: esTipoAvicola(data.tipo) ? 'avicola' : data.tipo,
+        especie: esTipoAvicola(data.tipo) ? data.especie || null : null,
+        proposito: (data.tipo === 'bovino' || data.tipo === 'porcino' || data.tipo === 'caprino' || data.tipo === 'ovino' || esTipoAvicola(data.tipo))
           ? data.proposito || null
           : null,
         produccionEstimadaDiaria:
@@ -437,10 +509,18 @@ export default function GanadoPage() {
       proposito = 'leche';
     } else if (!proposito && animal.tipo === 'porcino') {
       proposito = 'carne';
+    } else if (!proposito && animal.tipo === 'caprino') {
+      proposito = PROPOSITOS_CAPRINO.find(({ value }) =>
+        RAZAS_POR_PROPOSITO_CAPRINO[value].includes(animal.raza || '')
+      )?.value || 'reproduccion';
+    } else if (!proposito && animal.tipo === 'ovino') {
+      proposito = PROPOSITOS_OVINO.find(({ value }) =>
+        RAZAS_POR_PROPOSITO_OVINO[value].includes(animal.raza || '')
+      )?.value || 'reproduccion';
     }
     reset({
       identificacion: animal.identificacion,
-      tipo: animal.tipo,
+      tipo: esTipoAvicola(animal.tipo) ? 'avicola' : animal.tipo,
       especie: animal.especie || '',
       raza: animal.raza || '',
       proposito,
@@ -580,6 +660,7 @@ export default function GanadoPage() {
     leche: { label: 'Leche', class: 'bg-cyan-100 text-cyan-800 border-cyan-200' },
     huevos: { label: 'Huevos', class: 'bg-yellow-100 text-yellow-800 border-yellow-200' },
     carne: { label: 'Carne', class: 'bg-amber-100 text-amber-800 border-amber-200' },
+    lana: { label: 'Lana', class: 'bg-orange-100 text-orange-800 border-orange-200' },
     doble_proposito: {
       label: 'Doble Propósito',
       class: 'bg-purple-100 text-purple-800 border-purple-200',
@@ -595,9 +676,16 @@ export default function GanadoPage() {
     {
       key: 'tipo',
       label: 'Tipo',
-      render: (value: string) => {
-        if (value === 'oviparo') return 'Ovíparo';
-        if (value === 'avicola') return 'Avícola';
+      render: (value: string, row: Ganado) => {
+        if (esTipoAvicola(value as Ganado['tipo'])) return 'Avícola';
+        if (value === 'ovino') {
+          const { etapa } = validarPesoEdadOvino({
+            fechaNacimiento: row.fechaNacimiento,
+            sexo: row.sexo,
+            peso: null,
+          });
+          return etapa || 'Ovino';
+        }
         return value.charAt(0).toUpperCase() + value.slice(1);
       },
     },
@@ -605,13 +693,20 @@ export default function GanadoPage() {
       key: 'especie',
       label: 'Especie',
       render: (value?: string) =>
-        ESPECIES_OVIPARAS.find((especie) => especie.value === value)?.label || '-',
+        ESPECIES_AVICOLAS.find((especie) => especie.value === value)?.label || '-',
     },
     {
       key: 'proposito',
       label: 'Propósito',
       render: (value: string, row: Ganado) => {
-        if ((row.tipo !== 'bovino' && row.tipo !== 'porcino') || !value) return <span className="text-gray-400 text-xs">-</span>;
+        if (
+          (!esTipoAvicola(row.tipo) &&
+            row.tipo !== 'bovino' &&
+            row.tipo !== 'porcino' &&
+            row.tipo !== 'caprino' &&
+            row.tipo !== 'ovino') ||
+          !value
+        ) return <span className="text-gray-400 text-xs">-</span>;
         const config = propositoBadges[value] || { label: value, class: 'bg-gray-100 text-gray-800' };
         return (
           <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${config.class}`}>
@@ -853,9 +948,10 @@ export default function GanadoPage() {
                     className="bg-white border border-gray-300 rounded-lg text-sm text-gray-900 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500 cursor-pointer"
                   >
                     <option value="todos">Todos los Propósitos</option>
-                    <option value="leche">Leche (Bovinos)</option>
-                    <option value="huevos">Huevos (Ovíparos)</option>
+                    <option value="leche">Leche</option>
+                    <option value="huevos">Huevos (Avícolas)</option>
                     <option value="carne">Carne</option>
+                    <option value="lana">Lana</option>
                     <option value="doble_proposito">Doble Propósito</option>
                     <option value="reproduccion">Reproducción</option>
                   </select>
@@ -1208,10 +1304,9 @@ export default function GanadoPage() {
                   options={[
                     { value: 'bovino', label: 'Bovino (Ganado Vacuno)' },
                     { value: 'porcino', label: 'Porcino (Cerdos)' },
-                    { value: 'oviparo', label: 'Ovíparo (Aves de corral)' },
+                    { value: 'avicola', label: 'Avícola (Aves de corral)' },
                     { value: 'ovino', label: 'Ovino (Ovejas)' },
                     { value: 'caprino', label: 'Caprino (Cabras)' },
-                    { value: 'avicola', label: 'Avícola (registro anterior)' },
                     { value: 'otro', label: 'Otro' },
                   ]}
                   {...register('tipo')}
@@ -1227,7 +1322,17 @@ export default function GanadoPage() {
                       setValue('proposito', 'carne');
                       setValue('raza', RAZAS_POR_PROPOSITO_PORCINO['carne'][0]);
                       setValue('produccionEstimadaDiaria', 0);
-                    } else if (nuevoTipo === 'oviparo') {
+                    } else if (nuevoTipo === 'caprino') {
+                      setValue('especie', '');
+                      setValue('proposito', 'leche');
+                      setValue('raza', RAZAS_POR_PROPOSITO_CAPRINO.leche[0]);
+                      setValue('produccionEstimadaDiaria', 0);
+                    } else if (nuevoTipo === 'ovino') {
+                      setValue('especie', '');
+                      setValue('proposito', 'carne');
+                      setValue('raza', RAZAS_POR_PROPOSITO_OVINO.carne[0]);
+                      setValue('produccionEstimadaDiaria', 0);
+                    } else if (nuevoTipo === 'avicola' || nuevoTipo === 'oviparo') {
                       const especieInicial = 'gallina';
                       const propositoInicial = 'huevos';
                       setValue('especie', especieInicial);
@@ -1336,15 +1441,77 @@ export default function GanadoPage() {
                   </>
                 )}
 
-                {watchTipo === 'oviparo' && (
+                {watchTipo === 'caprino' && (
                   <>
                     <Select
-                      label="Especie de Ave"
+                      label="Propósito Productivo (Caprino)"
+                      error={errors.proposito?.message}
+                      options={PROPOSITOS_CAPRINO.map((p) => ({
+                        value: p.value,
+                        label: p.label,
+                      }))}
+                      {...register('proposito')}
+                      onChange={(e) => {
+                        const nuevoProposito = e.target.value as PropositoCaprino;
+                        setValue('proposito', nuevoProposito, { shouldValidate: true });
+                        const razas = RAZAS_POR_PROPOSITO_CAPRINO[nuevoProposito];
+                        const razaActual = watchRaza;
+                        if (!razaActual || !razas.includes(razaActual)) {
+                          setValue('raza', razas[0], { shouldValidate: true });
+                        }
+                      }}
+                      required
+                    />
+                    <Select
+                      label="Raza Caprina (Filtrada por Propósito)"
+                      error={errors.raza?.message}
+                      options={opcionesRaza.map((raza) => ({ value: raza, label: raza }))}
+                      {...register('raza')}
+                      required
+                    />
+                  </>
+                )}
+
+                {watchTipo === 'ovino' && (
+                  <>
+                    <Select
+                      label="Propósito Productivo (Ovino)"
+                      error={errors.proposito?.message}
+                      options={PROPOSITOS_OVINO.map((p) => ({
+                        value: p.value,
+                        label: p.label,
+                      }))}
+                      {...register('proposito')}
+                      onChange={(e) => {
+                        const nuevoProposito = e.target.value as PropositoOvino;
+                        setValue('proposito', nuevoProposito, { shouldValidate: true });
+                        const razas = RAZAS_POR_PROPOSITO_OVINO[nuevoProposito];
+                        const razaActual = watchRaza;
+                        if (!razaActual || !razas.includes(razaActual)) {
+                          setValue('raza', razas[0], { shouldValidate: true });
+                        }
+                      }}
+                      required
+                    />
+                    <Select
+                      label="Raza Ovina (Filtrada por Propósito)"
+                      error={errors.raza?.message}
+                      options={opcionesRaza.map((raza) => ({ value: raza, label: raza }))}
+                      {...register('raza')}
+                      required
+                    />
+                  </>
+                )}
+
+                {esTipoAvicola(watchTipo) && (
+                  <>
+                    <Select
+                      label="Especie Avícola"
                       error={errors.especie?.message}
-                      options={ESPECIES_OVIPARAS.map(({ value, label }) => ({ value, label }))}
+                      options={ESPECIES_AVICOLAS.map(({ value, label }) => ({ value, label }))}
                       {...register('especie')}
                       onChange={(event) => {
-                        const especie = event.target.value as EspecieOvipara;
+                        const especie = event.target.value as EspecieAvicola;
                         const proposito = PROPOSITOS_POR_ESPECIE[especie][0].value;
                         setValue('especie', especie, { shouldValidate: true });
                         setValue('proposito', proposito, { shouldValidate: true });
@@ -1361,14 +1528,14 @@ export default function GanadoPage() {
                       error={errors.proposito?.message}
                       options={
                         watchEspecie
-                          ? PROPOSITOS_POR_ESPECIE[watchEspecie as EspecieOvipara]
+                          ? PROPOSITOS_POR_ESPECIE[watchEspecie as EspecieAvicola]
                           : []
                       }
                       {...register('proposito')}
                       onChange={(event) => {
-                        const proposito = event.target.value as PropositoOviparo;
+                        const proposito = event.target.value as PropositoAvicola;
                         setValue('proposito', proposito, { shouldValidate: true });
-                        const especie = watchEspecie as EspecieOvipara;
+                        const especie = watchEspecie as EspecieAvicola;
                         setValue(
                           'raza',
                           RAZAS_POR_ESPECIE_Y_PROPOSITO[especie][proposito]?.[0] || '',
@@ -1387,7 +1554,7 @@ export default function GanadoPage() {
                   </>
                 )}
 
-                {watchTipo !== 'bovino' && watchTipo !== 'porcino' && watchTipo !== 'oviparo' && (
+                {watchTipo !== 'bovino' && watchTipo !== 'porcino' && watchTipo !== 'caprino' && watchTipo !== 'ovino' && !esTipoAvicola(watchTipo) && (
                   <Input
                     label="Raza"
                     error={errors.raza?.message}
@@ -1486,7 +1653,7 @@ export default function GanadoPage() {
 
               {/* Alertas Biológicas Interactivas (Edad vs. Peso) */}
               {(evaluacionBiologicaForm.alertas.length > 0 ||
-                (watchTipo === 'oviparo' && Boolean(evaluacionBiologicaForm.etapa))) && (
+                ((esTipoAvicola(watchTipo) || watchTipo === 'caprino' || watchTipo === 'ovino') && Boolean(evaluacionBiologicaForm.etapa))) && (
                 <div className="bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg space-y-1">
                   <div className="flex items-center space-x-2 text-amber-800 font-semibold text-sm">
                     <FiAlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0" />
@@ -1494,7 +1661,7 @@ export default function GanadoPage() {
                       Control Biológico de Desarrollo ({evaluacionBiologicaForm.etapa ? `${evaluacionBiologicaForm.etapa} - ` : ''}{evaluacionBiologicaForm.edadMeses} meses de edad)
                     </span>
                   </div>
-                  {watchTipo === 'oviparo' && 'postura' in evaluacionBiologicaForm && evaluacionBiologicaForm.postura && (
+                  {esTipoAvicola(watchTipo) && 'postura' in evaluacionBiologicaForm && evaluacionBiologicaForm.postura && (
                     <p className="text-xs text-amber-700 pl-7">
                       Etapa de postura: {evaluacionBiologicaForm.postura}
                     </p>
@@ -1539,14 +1706,22 @@ export default function GanadoPage() {
                 {detailPhotoContent}
                 <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {[
-                    ['Tipo', animalDetail.tipo === 'oviparo' ? 'Ovíparo' : animalDetail.tipo],
-                    ...(animalDetail.tipo === 'oviparo'
+                    ['Tipo', esTipoAvicola(animalDetail.tipo)
+                      ? 'Avícola'
+                      : animalDetail.tipo === 'ovino'
+                        ? validarPesoEdadOvino({
+                          fechaNacimiento: animalDetail.fechaNacimiento,
+                          sexo: animalDetail.sexo,
+                          peso: null,
+                        }).etapa || 'Ovino'
+                        : animalDetail.tipo],
+                    ...(esTipoAvicola(animalDetail.tipo)
                       ? [[
                           'Especie',
-                          ESPECIES_OVIPARAS.find((especie) => especie.value === animalDetail.especie)?.label || 'Sin especificar',
+                          ESPECIES_AVICOLAS.find((especie) => especie.value === animalDetail.especie)?.label || 'Sin especificar',
                         ]]
                       : []),
-                    ...(animalDetail.tipo === 'oviparo'
+                    ...(esTipoAvicola(animalDetail.tipo) || animalDetail.tipo === 'caprino' || animalDetail.tipo === 'ovino'
                       ? [['Propósito', animalDetail.proposito || 'Sin especificar']]
                       : []),
                     ['Raza', animalDetail.raza || 'Sin especificar'],
