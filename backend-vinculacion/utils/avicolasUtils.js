@@ -1,4 +1,4 @@
-const RANGOS_OVIPAROS = {
+const RANGOS_AVICOLAS = {
   gallina: {
     pollueloHasta: 1, crecimientoHasta: 5, inicioPostura: 5,
     polluelo: [0.03, 0.3], crecimientoHembra: [0.15, 2.3],
@@ -26,8 +26,8 @@ const RANGOS_OVIPAROS = {
   },
 };
 
-function validarRangosOviparo({ especie, sexo, proposito, raza, edadMeses, pesoNum }) {
-  const configuracion = RANGOS_OVIPAROS[especie];
+function validarRangosAvicola({ especie, sexo, proposito, raza, edadMeses, pesoNum }) {
+  const configuracion = RANGOS_AVICOLAS[especie];
   if (!configuracion) {
     return { edadMeses: null, advertencias: [], etapa: null, postura: null };
   }
@@ -85,4 +85,4 @@ function validarRangosOviparo({ especie, sexo, proposito, raza, edadMeses, pesoN
   return { edadMeses, advertencias, etapa, postura };
 }
 
-module.exports = { validarRangosOviparo };
+module.exports = { validarRangosAvicola };

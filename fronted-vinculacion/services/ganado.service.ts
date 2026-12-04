@@ -6,7 +6,7 @@ export interface Ganado {
   tipo: 'bovino' | 'porcino' | 'ovino' | 'caprino' | 'avicola' | 'oviparo' | 'otro';
   especie?: 'gallina' | 'pato' | 'pavo' | 'codorniz' | 'ganso' | null;
   raza?: string | null;
-  proposito?: 'leche' | 'huevos' | 'carne' | 'doble_proposito' | 'reproduccion' | null;
+  proposito?: 'leche' | 'huevos' | 'carne' | 'lana' | 'doble_proposito' | 'reproduccion' | null;
   produccionEstimadaDiaria?: number | null;
   fechaNacimiento: string;
   sexo: 'macho' | 'hembra';

@@ -2,8 +2,16 @@ import { z } from 'zod';
 import {
   PROPOSITOS_POR_ESPECIE,
   RAZAS_POR_ESPECIE_Y_PROPOSITO,
-  PropositoOviparo,
-} from '@/constants/oviparos';
+  PropositoAvicola,
+} from '@/constants/avicolas';
+import {
+  RAZAS_POR_PROPOSITO_CAPRINO,
+  PropositoCaprino,
+} from '@/constants/caprinos';
+import {
+  RAZAS_POR_PROPOSITO_OVINO,
+  PropositoOvino,
+} from '@/constants/ovinos';
 
 export const ganadoSchema = z.object({
   identificacion: z
@@ -23,7 +31,7 @@ export const ganadoSchema = z.object({
     .optional()
     .or(z.literal('')),
   proposito: z
-    .enum(['leche', 'huevos', 'carne', 'doble_proposito', 'reproduccion', ''], {
+    .enum(['leche', 'huevos', 'carne', 'lana', 'doble_proposito', 'reproduccion', ''], {
       message: 'Propósito no válido',
     })
     .optional(),
@@ -63,7 +71,45 @@ export const ganadoSchema = z.object({
     .number({ message: 'El lote ganadero es obligatorio' })
     .positive('Debe seleccionar obligatoriamente un lote ganadero válido'),
 }).superRefine((data, context) => {
-  if (data.tipo !== 'oviparo') return;
+  if (data.tipo === 'caprino') {
+    const purpose = data.proposito as PropositoCaprino | undefined;
+    const breeds = purpose ? RAZAS_POR_PROPOSITO_CAPRINO[purpose] : undefined;
+    if (!breeds) {
+      context.addIssue({
+        code: 'custom',
+        path: ['proposito'],
+        message: 'Seleccione un propósito caprino válido',
+      });
+    } else if (!data.raza) {
+      context.addIssue({
+        code: 'custom',
+        path: ['raza'],
+        message: 'Seleccione una raza caprina',
+      });
+    }
+    return;
+  }
+
+  if (data.tipo === 'ovino') {
+    const purpose = data.proposito as PropositoOvino | undefined;
+    const breeds = purpose ? RAZAS_POR_PROPOSITO_OVINO[purpose] : undefined;
+    if (!breeds) {
+      context.addIssue({
+        code: 'custom',
+        path: ['proposito'],
+        message: 'Seleccione un propósito ovino válido',
+      });
+    } else if (!data.raza) {
+      context.addIssue({
+        code: 'custom',
+        path: ['raza'],
+        message: 'Seleccione una raza ovina',
+      });
+    }
+    return;
+  }
+
+  if (data.tipo !== 'oviparo' && data.tipo !== 'avicola') return;
 
   const species = data.especie;
   if (!species) {
@@ -71,7 +117,7 @@ export const ganadoSchema = z.object({
     return;
   }
 
-  const purpose = data.proposito as PropositoOviparo | undefined;
+  const purpose = data.proposito as PropositoAvicola | undefined;
   const purposes = PROPOSITOS_POR_ESPECIE[species];
   if (!purpose || !purposes.some((option) => option.value === purpose)) {
     context.addIssue({
@@ -83,7 +129,7 @@ export const ganadoSchema = z.object({
   }
 
   const breeds = RAZAS_POR_ESPECIE_Y_PROPOSITO[species][purpose];
-  if (!data.raza || !breeds?.includes(data.raza)) {
+  if (!data.raza || !breeds?.length) {
     context.addIssue({
       code: 'custom',
       path: ['raza'],
