@@ -15,6 +15,11 @@ const Cultivo = sequelize.define('Cultivo', {
       len: [1, 255]
     }
   },
+  nombreNormalizado: {
+    type: DataTypes.STRING(255),
+    allowNull: false,
+    defaultValue: '',
+  },
   tipo: {
     type: DataTypes.ENUM('vegetal', 'frutal', 'cereal', 'hortaliza', 'leguminosa', 'otro'),
     allowNull: false,
@@ -37,7 +42,8 @@ const Cultivo = sequelize.define('Cultivo', {
   },
   ubicacion: {
     type: DataTypes.STRING(255),
-    allowNull: false,
+    allowNull: true,
+    defaultValue: '',
     validate: {
       notEmpty: true,
       len: [1, 255]
@@ -57,6 +63,12 @@ const Cultivo = sequelize.define('Cultivo', {
   estado: {
     type: DataTypes.ENUM('siembra', 'crecimiento', 'floracion', 'cosecha', 'completado'),
     defaultValue: 'siembra'
+  },
+  tipoCosecha: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'unica',
+    validate: { isIn: [['unica', 'multiple']] },
   },
   rendimiento: {
     type: DataTypes.DECIMAL(10, 2),
@@ -88,6 +100,10 @@ const Cultivo = sequelize.define('Cultivo', {
     },
     onDelete: 'CASCADE',
     onUpdate: 'CASCADE'
+  },
+  variedad: {
+    type: DataTypes.STRING(255),
+    allowNull: true
   },
   loteId: {
     type: DataTypes.INTEGER,

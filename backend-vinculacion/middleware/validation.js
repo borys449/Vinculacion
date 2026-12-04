@@ -154,6 +154,11 @@ exports.validateCultivo = [
     ])
     .withMessage('Tipo de cultivo inválido'),
 
+  body('tipoCosecha')
+    .optional()
+    .isIn(['unica', 'multiple'])
+    .withMessage('El tipo de cosecha debe ser única o múltiple'),
+
   body('area')
     .notEmpty()
     .withMessage('El área es requerida')
@@ -167,8 +172,7 @@ exports.validateCultivo = [
     .withMessage('Unidad inválida'),
 
   body('ubicacion')
-    .notEmpty()
-    .withMessage('La ubicación es requerida')
+    .optional({ checkFalsy: true })
     .trim()
     .isLength({ max: 255 })
     .withMessage('La ubicación no puede exceder 255 caracteres'),
@@ -178,6 +182,12 @@ exports.validateCultivo = [
     .withMessage('La fecha de siembra es requerida')
     .isISO8601()
     .withMessage('Fecha inválida'),
+
+  body('loteId')
+    .notEmpty()
+    .withMessage('Debe seleccionar un lote agrícola')
+    .isInt({ min: 1 })
+    .withMessage('El lote debe ser válido'),
 
   body('fechaCosechaEstimada')
     .optional({ checkFalsy: true })
@@ -403,6 +413,11 @@ exports.validateRegistro = [
     .optional({ checkFalsy: true })
     .isInt()
     .withMessage('ID de cultivo inválido'),
+
+  body('cosechaId')
+    .optional({ checkFalsy: true })
+    .isInt({ min: 1 })
+    .withMessage('ID de cosecha inválido'),
 
   body('ganadoId')
     .optional({ checkFalsy: true })

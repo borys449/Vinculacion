@@ -4,17 +4,62 @@ export interface Cultivo {
   id: number;
   nombre: string;
   tipo: 'vegetal' | 'frutal' | 'cereal' | 'hortaliza' | 'leguminosa' | 'otro';
+  tipoCosecha: 'unica' | 'multiple';
+  nombreNormalizado?: string;
   area: number;
   unidad: 'metros' | 'hectareas';
-  ubicacion: string;
+  ubicacion?: string;
   fechaSiembra: string;
   fechaCosechaEstimada?: string | null;
   estado: 'siembra' | 'crecimiento' | 'floracion' | 'cosecha' | 'completado';
   rendimiento?: number | null;
+  unidadRendimiento?: string | null;
   observaciones?: string | null;
   responsableId: number;
   responsable?: any;
   fechaRegistro: string;
+  loteId?: number;
+  variedad?: string | null;
+  tipoPlanta?: string;
+  lote?: { id: number; nombre: string; tipo: 'agricultura' | 'ganaderia' };
+  cosechas?: Cosecha[];
+  registros?: any[];
+  areaHectareas?: number;
+}
+
+export interface Cosecha {
+  id: number;
+  estado: 'en_curso' | 'culminada';
+  fechaInicio: string;
+  fechaCulminacion?: string | null;
+  rendimiento?: number | null;
+  unidadRendimiento?: string | null;
+  ingresos?: number | null;
+  costos?: number | null;
+  gananciaNeta?: number | null;
+  observaciones?: string | null;
+  productos?: ProductoCosecha[];
+  cultivoId: number;
+  registros?: any[];
+}
+
+export interface ProductoCosecha {
+  nombre: string;
+  tipo: 'semilla' | 'fertilizante' | 'insecticida' | 'fungicida' | 'herbicida' | 'otro';
+  cantidad: number;
+  unidad: string;
+  costo: number;
+  fecha: string;
+  observaciones?: string;
+}
+
+export interface HistorialCosechas {
+  nombre: string;
+  total: number;
+  rentables: number;
+  noRentables: number;
+  mensaje: string;
+  cosechas: (Cosecha & { rentable: boolean; cultivo: Cultivo })[];
 }
 
 export interface CultivoImagen {
@@ -81,6 +126,46 @@ export const cultivoService = {
     const response = await api.post(`/cultivos/${cultivoId}/imagenes`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+    return response.data;
+  },
+
+  getHarvestHistory: async (nombre: string): Promise<{ success: boolean; data: HistorialCosechas }> => {
+    const response = await api.get('/cultivos/historial-cosechas', { params: { nombre } });
+    return response.data;
+  },
+
+  getHarvests: async (cultivoId: number): Promise<{ success: boolean; data: Cosecha[] }> => {
+    const response = await api.get(`/cultivos/${cultivoId}/cosechas`);
+    return response.data;
+  },
+
+  startHarvest: async (cultivoId: number, fechaInicio: string) => {
+    const response = await api.post(`/cultivos/${cultivoId}/cosechas`, { fechaInicio });
+    return response.data;
+  },
+
+  closeHarvest: async (cosechaId: number, data: {
+    fechaCulminacion: string;
+    rendimiento: number;
+    unidadRendimiento: string;
+    ingresos: number;
+    costos: number;
+    observaciones?: string;
+    productos?: ProductoCosecha[];
+  }) => {
+    const response = await api.put(`/cultivos/cosechas/${cosechaId}/cerrar`, data);
+    return response.data;
+  },
+
+  updateHarvest: async (cosechaId: number, data: {
+    rendimiento?: number;
+    unidadRendimiento?: string;
+    ingresos?: number;
+    costos?: number;
+    observaciones?: string;
+    productos?: ProductoCosecha[];
+  }) => {
+    const response = await api.put(`/cultivos/cosechas/${cosechaId}`, data);
     return response.data;
   },
 };

@@ -74,6 +74,16 @@ const Registro = sequelize.define('Registro', {
     onDelete: 'SET NULL',
     onUpdate: 'CASCADE'
   },
+  cosechaId: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: {
+      model: 'cosechas_cultivo',
+      key: 'id'
+    },
+    onDelete: 'SET NULL',
+    onUpdate: 'CASCADE'
+  },
   ganadoId: {
     type: DataTypes.INTEGER,
     allowNull: true,

@@ -8,18 +8,17 @@ export const cultivoSchema = z.object({
   tipo: z.enum(['vegetal', 'frutal', 'cereal', 'hortaliza', 'leguminosa', 'otro'], {
     message: 'Tipo de cultivo no válido',
   }),
+  tipoCosecha: z.enum(['unica', 'multiple'], {
+    message: 'Selecciona si el cultivo tendrá una cosecha o varias',
+  }),
+  tipoPlanta: z.string().optional().default(''),
   area: z
     .number({ message: 'El área debe ser un número' })
     .positive('El área debe ser un valor positivo mayor a cero'),
   unidad: z.enum(['metros', 'hectareas'], {
     message: 'Unidad no válida',
   }),
-  ubicacion: z
-    .string()
-    .trim()
-    .min(3, 'La ubicación debe tener al menos 3 caracteres'),
-  loteId: z
-    .coerce
+  loteId: z.coerce
     .number({ message: 'El lote es obligatorio' })
     .positive('Debe seleccionar obligatoriamente un lote agrícola válido'),
   fechaSiembra: z
