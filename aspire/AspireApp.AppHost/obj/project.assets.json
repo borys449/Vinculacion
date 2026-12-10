@@ -3985,19 +3985,19 @@
     ]
   },
   "packageFolders": {
-    "C:\\Users\\Usuario\\.nuget\\packages\\": {}
+    "C:\\Users\\ASUS I7\\.nuget\\packages\\": {}
   },
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "C:\\Users\\Usuario\\Desktop\\Universidad\\Vinculacion I\\Vinculacion\\aspire\\AspireApp.AppHost\\AspireApp.AppHost.csproj",
+      "projectUniqueName": "C:\\Users\\ASUS I7\\Documents\\Vinculación\\Vinculacion\\aspire\\AspireApp.AppHost\\AspireApp.AppHost.csproj",
       "projectName": "AspireApp.AppHost",
-      "projectPath": "C:\\Users\\Usuario\\Desktop\\Universidad\\Vinculacion I\\Vinculacion\\aspire\\AspireApp.AppHost\\AspireApp.AppHost.csproj",
-      "packagesPath": "C:\\Users\\Usuario\\.nuget\\packages\\",
-      "outputPath": "C:\\Users\\Usuario\\Desktop\\Universidad\\Vinculacion I\\Vinculacion\\aspire\\AspireApp.AppHost\\obj\\",
+      "projectPath": "C:\\Users\\ASUS I7\\Documents\\Vinculación\\Vinculacion\\aspire\\AspireApp.AppHost\\AspireApp.AppHost.csproj",
+      "packagesPath": "C:\\Users\\ASUS I7\\.nuget\\packages\\",
+      "outputPath": "C:\\Users\\ASUS I7\\Documents\\Vinculación\\Vinculacion\\aspire\\AspireApp.AppHost\\obj\\",
       "projectStyle": "PackageReference",
       "configFilePaths": [
-        "C:\\Users\\Usuario\\AppData\\Roaming\\NuGet\\NuGet.Config"
+        "C:\\Users\\ASUS I7\\AppData\\Roaming\\NuGet\\NuGet.Config"
       ],
       "originalTargetFrameworks": [
         "net9.0"
@@ -4009,8 +4009,8 @@
         "net9.0": {
           "targetAlias": "net9.0",
           "projectReferences": {
-            "C:\\Users\\Usuario\\Desktop\\Universidad\\Vinculacion I\\Vinculacion\\aspire\\AspireApp.ServiceDefaults\\AspireApp.ServiceDefaults.csproj": {
-              "projectPath": "C:\\Users\\Usuario\\Desktop\\Universidad\\Vinculacion I\\Vinculacion\\aspire\\AspireApp.ServiceDefaults\\AspireApp.ServiceDefaults.csproj"
+            "C:\\Users\\ASUS I7\\Documents\\Vinculación\\Vinculacion\\aspire\\AspireApp.ServiceDefaults\\AspireApp.ServiceDefaults.csproj": {
+              "projectPath": "C:\\Users\\ASUS I7\\Documents\\Vinculación\\Vinculacion\\aspire\\AspireApp.ServiceDefaults\\AspireApp.ServiceDefaults.csproj"
             }
           }
         }
