@@ -55,10 +55,7 @@ const Ganado = sequelize.define('Ganado', {
   },
   sexo: {
     type: DataTypes.ENUM('macho', 'hembra'),
-    allowNull: false,
-    validate: {
-      notEmpty: true
-    }
+    allowNull: true
   },
   pesoInicial: {
     type: DataTypes.DECIMAL(10, 2),

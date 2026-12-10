@@ -18,6 +18,11 @@ export const ganadoSchema = z.object({
     .string()
     .trim()
     .min(3, 'La identificación del animal es requerida'),
+  cantidad: z
+    .number({ message: 'La cantidad debe ser un número entero' })
+    .int('La cantidad debe ser un número entero')
+    .min(1, 'Debe registrar al menos un animal')
+    .max(1000, 'No puede registrar más de 1000 animales por lote'),
   tipo: z.enum(['bovino', 'porcino', 'ovino', 'caprino', 'avicola', 'oviparo', 'otro'], {
     message: 'Tipo de ganado no válido',
   }),
@@ -45,9 +50,9 @@ export const ganadoSchema = z.object({
     .string()
     .min(1, 'La fecha de nacimiento es requerida')
     .refine((val) => !Number.isNaN(Date.parse(val)), 'Fecha de nacimiento no válida'),
-  sexo: z.enum(['macho', 'hembra'], {
+  sexo: z.enum(['macho', 'hembra', ''], {
     message: 'Sexo no válido',
-  }),
+  }).optional(),
   estadoSalud: z.enum(['sano', 'en_recuperacion', 'enfermo']),
   estado: z.enum(['activo', 'inactivo', 'vendido', 'enfermo', 'gestacion', 'fallecido'], {
     message: 'Estado de gestión no válido',
@@ -138,4 +143,5 @@ export const ganadoSchema = z.object({
   }
 });
 
-export type GanadoSchemaType = z.infer<typeof ganadoSchema>;
+export type GanadoSchemaInput = z.input<typeof ganadoSchema>;
+export type GanadoSchemaType = z.output<typeof ganadoSchema>;

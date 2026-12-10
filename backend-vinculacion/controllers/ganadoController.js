@@ -1,4 +1,5 @@
 const { Ganado, Usuario, Registro, Lote } = require('../models');
+const { sequelize } = require('../config/database');
 const { Op } = require('sequelize');
 const {
   saveAnimalPhoto,
@@ -15,6 +16,17 @@ const getRangoMesActual = (referencia = new Date()) => {
   const inicioMes = new Date(referencia.getFullYear(), referencia.getMonth(), 1, 0, 0, 0, 0);
   const finMes = new Date(referencia.getFullYear(), referencia.getMonth() + 1, 0, 23, 59, 59, 999);
   return { inicioMes, finMes };
+};
+
+const evaluarBiologiaAnimal = ({ sexo, ...datos }) => {
+  const sexos = sexo ? [sexo] : ['macho', 'hembra'];
+  const evaluaciones = sexos.map((sexoEvaluado) =>
+    validarRangosBiologicos({ ...datos, sexo: sexoEvaluado })
+  );
+  return {
+    errorCritico: evaluaciones.some((evaluacion) => evaluacion.errorCritico),
+    advertencias: [...new Set(evaluaciones.flatMap((evaluacion) => evaluacion.advertencias))]
+  };
 };
 
 exports.obtenerGanado = async (req, res) => {
@@ -93,7 +105,7 @@ exports.obtenerAnimal = async (req, res) => {
     }
 
     const pesoEval = animal.pesoActual || animal.pesoInicial;
-    const evaluacionBiologica = validarRangosBiologicos({
+    const evaluacionBiologica = evaluarBiologiaAnimal({
       tipo: animal.tipo,
       especie: animal.especie,
       sexo: animal.sexo,
@@ -134,20 +146,49 @@ exports.obtenerAnimal = async (req, res) => {
 };
 
 exports.crearAnimal = async (req, res) => {
-  let fotoGuardada;
-  let animalCreado = false;
+  const fotosGuardadas = [];
+  let transaction;
+  let transactionCommitted = false;
   try {
-    const { tipo, fechaNacimiento, pesoInicial, pesoActual } = req.body;
-    const pesoParaValidar = pesoActual !== undefined && pesoActual !== null ? pesoActual : pesoInicial;
+    const { tipo, fechaNacimiento } = req.body;
+    const cantidad = req.body.cantidad === undefined ? 1 : Number(req.body.cantidad);
+    if (!Number.isSafeInteger(cantidad) || cantidad < 1 || cantidad > 1000) {
+      return res.status(400).json({
+        success: false,
+        message: 'La cantidad debe ser un número entero entre 1 y 1000'
+      });
+    }
 
-    const evalBiologica = validarRangosBiologicos({
+    const sexo = req.body.sexo || null;
+    if (sexo && !['macho', 'hembra'].includes(sexo)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Sexo inválido'
+      });
+    }
+    const sexos = Array(cantidad).fill(sexo);
+
+    const identificacionBase = String(req.body.identificacion || '').trim();
+    const identificaciones = cantidad === 1
+      ? [identificacionBase]
+      : Array.from({ length: cantidad }, (_, index) =>
+        `${identificacionBase}-${String(index + 1).padStart(3, '0')}`
+      );
+    if (identificaciones.some((identificacion) => identificacion.length > 255)) {
+      return res.status(400).json({
+        success: false,
+        message: 'La identificación base es demasiado larga para generar las identificaciones del lote'
+      });
+    }
+
+    const evalBiologica = evaluarBiologiaAnimal({
       tipo,
       especie: req.body.especie,
-      sexo: req.body.sexo,
+      sexo,
       proposito: req.body.proposito,
       raza: req.body.raza,
       fechaNacimiento,
-      peso: pesoParaValidar
+      peso: undefined
     });
 
     if (evalBiologica.errorCritico) {
@@ -180,39 +221,71 @@ exports.crearAnimal = async (req, res) => {
       });
     }
 
-    if (req.file) {
-      fotoGuardada = await saveAnimalPhoto(req.file);
+    transaction = await sequelize.transaction();
+    const identificacionesExistentes = await Ganado.findAll({
+      where: { identificacion: { [Op.in]: identificaciones } },
+      attributes: ['identificacion'],
+      transaction
+    });
+    if (identificacionesExistentes.length > 0) {
+      await transaction.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Ya existe un animal con la identificación ${identificacionesExistentes[0].identificacion}`
+      });
     }
 
-    const animal = await Ganado.create({
-      ...req.body,
-      ...(fotoGuardada ? { foto: fotoGuardada } : {}),
-      fincaId: req.usuario ? req.usuario.fincaId : lote.fincaId,
-      loteId: lote.id,
-      responsableId: req.usuario.id
-    });
-    animalCreado = true;
+    const datosAnimal = { ...req.body };
+    delete datosAnimal.cantidad;
+    datosAnimal.pesoInicial = null;
+    datosAnimal.pesoActual = null;
+    const animales = [];
+    for (const [index, identificacion] of identificaciones.entries()) {
+      const fotoGuardada = req.file ? await saveAnimalPhoto(req.file) : null;
+      if (fotoGuardada) fotosGuardadas.push(fotoGuardada);
 
-    await Registro.create({
-      tipo: 'ganado',
-      categoria: 'Creación de Animal',
-      descripcion: `Se registró el animal ${animal.identificacion} (${animal.tipo} - ${animal.raza}) en el lote ${lote.nombre}`,
-      fecha: new Date(),
-      ganadoId: animal.id,
-      fincaId: req.usuario ? req.usuario.fincaId : null,
-      loteId: lote.id,
-      registradoPorId: req.usuario.id
-    });
+      const animal = await Ganado.create({
+        ...datosAnimal,
+        identificacion,
+        sexo: sexos[index],
+        ...(fotoGuardada ? { foto: fotoGuardada } : {}),
+        fincaId: req.usuario ? req.usuario.fincaId : lote.fincaId,
+        loteId: lote.id,
+        responsableId: req.usuario.id
+      }, { transaction });
+      animales.push(animal);
+
+      await Registro.create({
+        tipo: 'ganado',
+        categoria: 'Creación de Animal',
+        descripcion: `Se registró el animal ${animal.identificacion} (${animal.tipo} - ${animal.raza}) en el lote ${lote.nombre}`,
+        fecha: new Date(),
+        ganadoId: animal.id,
+        fincaId: req.usuario ? req.usuario.fincaId : null,
+        loteId: lote.id,
+        registradoPorId: req.usuario.id
+      }, { transaction });
+    }
+
+    await transaction.commit();
+    transactionCommitted = true;
 
     res.status(201).json({
       success: true,
-      message: 'Animal registrado exitosamente',
+      message: cantidad === 1 ? 'Animal registrado exitosamente' : `${cantidad} animales registrados exitosamente`,
       advertenciasBiologicas: evalBiologica.advertencias,
-      data: animal
+      cantidadRegistrada: animales.length,
+      animales: animales.map((animal) => animal.toJSON()),
+      data: animales[0]
     });
   } catch (error) {
-    if (fotoGuardada && !animalCreado) {
-      await deleteAnimalPhoto(fotoGuardada);
+    if (transaction && !transaction.finished) {
+      await transaction.rollback();
+    }
+    if (!transactionCommitted) {
+      for (const foto of fotosGuardadas) {
+        await deleteAnimalPhoto(foto);
+      }
     }
     res.status(400).json({
       success: false,
@@ -312,10 +385,11 @@ exports.actualizarAnimal = async (req, res) => {
       pesoParaValidar = req.body.pesoActual;
     }
 
-    const evalBiologica = validarRangosBiologicos({
+    const sexoAnimal = req.body.sexo !== undefined ? req.body.sexo : animal.sexo;
+    const evalBiologica = evaluarBiologiaAnimal({
       tipo: tipoAnimal,
       especie: req.body.especie || animal.especie,
-      sexo: req.body.sexo || animal.sexo,
+      sexo: sexoAnimal,
       proposito: req.body.proposito || animal.proposito,
       raza: req.body.raza || animal.raza,
       fechaNacimiento,

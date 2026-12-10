@@ -14,11 +14,12 @@ import Table from '@/components/ui/Table';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Input, { Select, TextArea } from '@/components/ui/Input';
-import { ganadoSchema, GanadoSchemaType } from '@/schemas/ganadoSchema';
+import { ganadoSchema, GanadoSchemaInput, GanadoSchemaType } from '@/schemas/ganadoSchema';
 import {
   ganadoService,
   Ganado,
   GanadoFormData,
+  CrearGanadoFormData,
   ProduccionLecheraStats,
   RegistroLechero,
   ResumenControlLechero,
@@ -190,6 +191,7 @@ export default function GanadoPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('todos');
   const [propositoFilter, setPropositoFilter] = useState('todos');
+  const [loteFilter, setLoteFilter] = useState('todos');
 
   // Estados para Control Lechero
   const [resumenLechero, setResumenLechero] = useState<ResumenControlLechero | null>(null);
@@ -211,17 +213,18 @@ export default function GanadoPage() {
     control,
     setValue,
     formState: { errors },
-  } = useForm<GanadoSchemaType>({
+  } = useForm<GanadoSchemaInput, unknown, GanadoSchemaType>({
     resolver: zodResolver(ganadoSchema),
     defaultValues: {
       identificacion: '',
+      cantidad: 1,
       tipo: 'bovino',
       especie: '',
       raza: '',
       proposito: 'leche',
       produccionEstimadaDiaria: 0,
       fechaNacimiento: '',
-      sexo: 'hembra',
+      sexo: '',
       estadoSalud: 'sano',
       estado: 'activo',
       pesoInicial: 0,
@@ -239,8 +242,12 @@ export default function GanadoPage() {
   const watchRaza = useWatch({ control, name: 'raza' });
   const watchFechaNacimiento = useWatch({ control, name: 'fechaNacimiento' });
   const watchSexo = useWatch({ control, name: 'sexo' });
+  const watchCantidad = useWatch({ control, name: 'cantidad' });
   const watchPesoActual = useWatch({ control, name: 'pesoActual' });
   const watchPesoInicial = useWatch({ control, name: 'pesoInicial' });
+  const sexoConocido = watchSexo === 'macho' || watchSexo === 'hembra';
+  const sexoParaValidar = watchSexo === 'macho' ? 'macho' : 'hembra';
+  const cantidadVisible = typeof watchCantidad === 'number' ? watchCantidad : 0;
 
   // Opciones de raza dinámicas filtradas por propósito
   const opcionesRaza = useMemo(() => {
@@ -304,9 +311,9 @@ export default function GanadoPage() {
       return { edadMeses: null, etapa: '', alertas: [] };
     }
     let pesoAValidar: number | null = null;
-    if (watchPesoActual && watchPesoActual > 0) {
+    if (typeof watchPesoActual === 'number' && watchPesoActual > 0) {
       pesoAValidar = watchPesoActual;
-    } else if (watchPesoInicial && watchPesoInicial > 0) {
+    } else if (typeof watchPesoInicial === 'number' && watchPesoInicial > 0) {
       pesoAValidar = watchPesoInicial;
     }
 
@@ -323,38 +330,43 @@ export default function GanadoPage() {
     if (watchTipo === 'caprino') {
       const res = validarPesoEdadCaprino({
         fechaNacimiento: watchFechaNacimiento,
-        sexo: watchSexo,
+        sexo: sexoParaValidar,
         peso: pesoAValidar,
         proposito: watchProposito as PropositoCaprino,
       });
-      return { edadMeses: res.edadMeses, etapa: res.etapa, alertas: res.alertas };
+      return { edadMeses: res.edadMeses, etapa: res.etapa, alertas: sexoConocido ? res.alertas : [] };
     }
 
     if (watchTipo === 'ovino') {
       const res = validarPesoEdadOvino({
         fechaNacimiento: watchFechaNacimiento,
-        sexo: watchSexo,
+        sexo: sexoParaValidar,
         peso: pesoAValidar,
         proposito: watchProposito as PropositoOvino,
         raza: watchRaza,
       });
-      return { edadMeses: res.edadMeses, etapa: res.etapa, alertas: res.alertas };
+      return { edadMeses: res.edadMeses, etapa: res.etapa, alertas: sexoConocido ? res.alertas : [] };
     }
 
     if (esTipoAvicola(watchTipo) && watchEspecie) {
       const res = validarPesoEdadAvicola({
         especie: watchEspecie as EspecieAvicola,
         fechaNacimiento: watchFechaNacimiento,
-        sexo: watchSexo,
+        sexo: sexoParaValidar,
         peso: pesoAValidar,
         proposito: watchProposito as PropositoAvicola,
         raza: watchRaza,
       });
-      return { edadMeses: res.edadMeses, etapa: res.etapa, postura: res.postura, alertas: res.alertas };
+      return {
+        edadMeses: res.edadMeses,
+        etapa: res.etapa,
+        postura: sexoConocido ? res.postura : undefined,
+        alertas: sexoConocido ? res.alertas : [],
+      };
     }
 
     return { edadMeses: null, etapa: '', alertas: [] };
-  }, [watchTipo, watchEspecie, watchProposito, watchRaza, watchSexo, watchFechaNacimiento, watchPesoActual, watchPesoInicial]);
+  }, [watchTipo, watchEspecie, watchProposito, watchRaza, sexoConocido, sexoParaValidar, watchFechaNacimiento, watchPesoActual, watchPesoInicial]);
 
   // Cargar inventario de ganado
   const fetchGanado = async () => {
@@ -439,19 +451,26 @@ export default function GanadoPage() {
     const matchesStatus = statusFilter === 'todos' || animal.estado === statusFilter;
     const matchesProposito =
       propositoFilter === 'todos' || animal.proposito === propositoFilter;
+    const animalLoteId = animal.loteId ?? animal.lote?.id;
+    const matchesLote = loteFilter === 'todos' || String(animalLoteId) === loteFilter;
 
-    return matchesSearch && matchesStatus && matchesProposito;
+    return matchesSearch && matchesStatus && matchesProposito && matchesLote;
   });
 
   const onSubmit: SubmitHandler<GanadoSchemaType> = async (data) => {
     try {
+      const {
+        cantidad,
+        ...datosFormulario
+      } = data;
       const payload: GanadoFormData = {
-        ...data,
+        ...datosFormulario,
         identificacion: data.identificacion.trim(),
         raza: data.raza?.trim() || '',
         observaciones: data.observaciones?.trim() || '',
-        pesoInicial: data.pesoInicial || null,
-        pesoActual: data.pesoActual || null,
+        sexo: data.sexo || null,
+        pesoInicial: editingAnimal ? data.pesoInicial || null : null,
+        pesoActual: editingAnimal ? data.pesoActual || null : null,
         tipo: esTipoAvicola(data.tipo) ? 'avicola' : data.tipo,
         especie: esTipoAvicola(data.tipo) ? data.especie || null : null,
         proposito: (data.tipo === 'bovino' || data.tipo === 'porcino' || data.tipo === 'caprino' || data.tipo === 'ovino' || esTipoAvicola(data.tipo))
@@ -468,8 +487,18 @@ export default function GanadoPage() {
           toast(res.advertenciasBiologicas[0], { icon: '⚠️', duration: 5000 });
         }
       } else {
-        const res = await ganadoService.create(payload, selectedPhoto);
-        toast.success('Animal registrado exitosamente');
+        const datosLote: CrearGanadoFormData = {
+          ...payload,
+          cantidad,
+          sexo: null,
+          pesoInicial: null,
+          pesoActual: null,
+          estado: 'activo',
+          activo: true,
+        };
+        const fotoIndividual = cantidad === 1 ? selectedPhoto : null;
+        const res = await ganadoService.create(datosLote, fotoIndividual);
+        toast.success(cantidad === 1 ? 'Animal registrado exitosamente' : `${cantidad} animales registrados exitosamente`);
         if (res.advertenciasBiologicas?.length) {
           toast(res.advertenciasBiologicas[0], { icon: '⚠️', duration: 5000 });
         }
@@ -520,13 +549,14 @@ export default function GanadoPage() {
     }
     reset({
       identificacion: animal.identificacion,
+      cantidad: 1,
       tipo: esTipoAvicola(animal.tipo) ? 'avicola' : animal.tipo,
       especie: animal.especie || '',
       raza: animal.raza || '',
       proposito,
       produccionEstimadaDiaria: animal.produccionEstimadaDiaria || 0,
       fechaNacimiento: animal.fechaNacimiento ? animal.fechaNacimiento.split('T')[0] : '',
-      sexo: animal.sexo,
+      sexo: animal.sexo || '',
       pesoInicial: animal.pesoInicial || 0,
       pesoActual: animal.pesoActual || 0,
       estadoSalud: animal.estadoSalud,
@@ -544,13 +574,14 @@ export default function GanadoPage() {
     setEditingPhotoUrl(null);
     reset({
       identificacion: `GAN-${Math.floor(100000 + Math.random() * 900000)}`,
+      cantidad: 1,
       tipo: 'bovino',
       especie: '',
       raza: 'Holstein Friesian',
       proposito: 'leche',
       produccionEstimadaDiaria: 0,
       fechaNacimiento: '',
-      sexo: 'hembra',
+      sexo: '',
       estadoSalud: 'sano',
       estado: 'activo',
       pesoInicial: 0,
@@ -672,21 +703,22 @@ export default function GanadoPage() {
   };
 
   const columns = [
-    { key: 'identificacion', label: 'ID' },
+    { key: 'identificacion', label: 'Identificación' },
     {
       key: 'tipo',
-      label: 'Tipo',
+      label: 'Tipo de animal',
       render: (value: string, row: Ganado) => {
         if (esTipoAvicola(value as Ganado['tipo'])) return 'Avícola';
-        if (value === 'ovino') {
-          const { etapa } = validarPesoEdadOvino({
-            fechaNacimiento: row.fechaNacimiento,
-            sexo: row.sexo,
-            peso: null,
-          });
-          return etapa || 'Ovino';
-        }
-        return value.charAt(0).toUpperCase() + value.slice(1);
+        const tipos: Record<Ganado['tipo'], string> = {
+          bovino: 'Bovino',
+          porcino: 'Porcino',
+          ovino: 'Ovino',
+          caprino: 'Caprino',
+          avicola: 'Avícola',
+          oviparo: 'Avícola',
+          otro: 'Otro',
+        };
+        return tipos[value as Ganado['tipo']] || row.tipo;
       },
     },
     {
@@ -717,26 +749,23 @@ export default function GanadoPage() {
     },
     { key: 'raza', label: 'Raza' },
     {
+      key: 'loteId',
+      label: 'Lote',
+      render: (value: number | null | undefined, row: Ganado) =>
+        row.lote?.nombre ||
+        lotesGanaderos.find((lote) => lote.id === (value ?? row.loteId))?.nombre ||
+        'Sin lote',
+    },
+    {
       key: 'sexo',
       label: 'Sexo',
-      render: (value: string) => value.charAt(0).toUpperCase() + value.slice(1),
+      render: (value: Ganado['sexo']) =>
+        value ? value.charAt(0).toUpperCase() + value.slice(1) : 'Sin especificar',
     },
     {
       key: 'pesoActual',
       label: 'Peso (kg)',
       render: (value?: number) => (value ? `${value} kg` : 'N/A'),
-    },
-    {
-      key: 'produccionEstimadaDiaria',
-      label: 'Prod. Est.',
-      render: (value?: number, row?: Ganado) =>
-        row?.tipo === 'bovino' && value ? (
-          <span className="text-xs font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-            {value} L/día
-          </span>
-        ) : (
-          <span className="text-gray-400 text-xs">-</span>
-        ),
     },
     {
       key: 'estadoSalud',
@@ -942,6 +971,19 @@ export default function GanadoPage() {
                   <span className="text-gray-600 text-sm flex items-center gap-1 font-medium">
                     <FiFilter /> Filtros:
                   </span>
+                  <select
+                    value={loteFilter}
+                    onChange={(e) => setLoteFilter(e.target.value)}
+                    className="bg-white border border-gray-300 rounded-lg text-sm text-gray-900 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500 cursor-pointer"
+                    aria-label="Filtrar por lote ganadero"
+                  >
+                    <option value="todos">Todos los lotes</option>
+                    {lotesGanaderos.map((lote) => (
+                      <option key={lote.id} value={String(lote.id)}>
+                        {lote.nombre}
+                      </option>
+                    ))}
+                  </select>
                   <select
                     value={propositoFilter}
                     onChange={(e) => setPropositoFilter(e.target.value)}
@@ -1273,19 +1315,37 @@ export default function GanadoPage() {
           <Modal
             isOpen={modalOpen}
             onClose={handleCloseModal}
-            title={editingAnimal ? 'Editar Animal' : 'Nuevo Animal'}
+            title={editingAnimal ? 'Editar Animal' : 'Registrar lote de ganado'}
             size="lg"
           >
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
-                  label="Identificación"
+                  label={editingAnimal ? 'Identificación' : 'Identificación base'}
                   error={errors.identificacion?.message}
                   {...register('identificacion')}
                   readOnly={!editingAnimal}
                   className={!editingAnimal ? 'bg-gray-50 cursor-not-allowed font-semibold text-gray-600' : ''}
                   required
                 />
+
+                {!editingAnimal && (
+                  <div>
+                    <Input
+                      label="Cantidad de animales"
+                      type="number"
+                      min="1"
+                      max="1000"
+                      step="1"
+                      error={errors.cantidad?.message}
+                      {...register('cantidad', { valueAsNumber: true })}
+                      required
+                    />
+                    <p className="mt-1 text-xs text-gray-500">
+                      El tipo, la raza, el propósito, la fecha y la salud indicados se aplicarán a todos los animales del grupo.
+                    </p>
+                  </div>
+                )}
 
                 <Select
                   label="Lote Ganadero (Obligatorio)"
@@ -1391,7 +1451,7 @@ export default function GanadoPage() {
                     </div>
 
                     <Input
-                      label="Producción diaria estimada (Litros/día)"
+                      label="Producción diaria estimada por animal (Litros/día)"
                       type="number"
                       step="0.1"
                       placeholder="Ej: 15.5"
@@ -1566,26 +1626,28 @@ export default function GanadoPage() {
                 )}
 
                 <Input
-                  label="Fecha de Nacimiento"
+                  label={editingAnimal ? 'Fecha de nacimiento' : 'Fecha de nacimiento del lote'}
                   type="date"
                   error={errors.fechaNacimiento?.message}
                   {...register('fechaNacimiento')}
                   required
                 />
 
-                <Select
-                  label="Sexo"
-                  error={errors.sexo?.message}
-                  options={[
-                    { value: 'hembra', label: 'Hembra' },
-                    { value: 'macho', label: 'Macho' },
-                  ]}
-                  {...register('sexo')}
-                  required
-                />
+                {editingAnimal && (
+                  <Select
+                    label="Sexo"
+                    error={errors.sexo?.message}
+                    options={[
+                      { value: '', label: 'Sin especificar' },
+                      { value: 'hembra', label: 'Hembra' },
+                      { value: 'macho', label: 'Macho' },
+                    ]}
+                    {...register('sexo')}
+                  />
+                )}
 
                 <Select
-                  label="Estado de Salud"
+                  label={editingAnimal ? 'Estado de salud' : 'Estado de salud del lote'}
                   error={errors.estadoSalud?.message}
                   options={[
                     { value: 'sano', label: 'Sano' },
@@ -1596,85 +1658,100 @@ export default function GanadoPage() {
                   required
                 />
 
-                <Select
-                  label="Estado del Animal"
-                  error={errors.estado?.message}
-                  options={[
-                    { value: 'activo', label: 'Activo' },
-                    { value: 'inactivo', label: 'Inactivo' },
-                    { value: 'vendido', label: 'Vendido' },
-                    { value: 'gestacion', label: 'Gestación' },
-                    { value: 'fallecido', label: 'Fallecido' },
-                  ]}
-                  {...register('estado')}
-                  required
-                />
-
-                <Input
-                  label="Peso Inicial (kg)"
-                  type="number"
-                  step="0.01"
-                  error={errors.pesoInicial?.message}
-                  {...register('pesoInicial', { valueAsNumber: true })}
-                />
-
-                <Input
-                  label="Peso Actual (kg)"
-                  type="number"
-                  step="0.01"
-                  error={errors.pesoActual?.message}
-                  {...register('pesoActual', { valueAsNumber: true })}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="foto-animal" className="block text-sm font-medium text-gray-700 mb-1">
-                  Foto del animal
-                </label>
-                <input
-                  id="foto-animal"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(event) => setSelectedPhoto(event.target.files?.[0] || null)}
-                  className="block w-full text-sm text-gray-700 file:mr-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:font-semibold file:text-emerald-700 hover:file:bg-emerald-100"
-                />
-                <p className="mt-1 text-xs text-gray-500">JPG, PNG o WebP; máximo 5 MB.</p>
-                {(photoPreviewUrl || editingPhotoUrl) && (
-                  <Image
-                    unoptimized
-                    width={144}
-                    height={144}
-                    src={photoPreviewUrl || editingPhotoUrl!}
-                    alt="Vista previa de la foto del animal"
-                    className="mt-3 h-36 w-36 rounded-lg border border-gray-200 object-cover"
+                {editingAnimal && (
+                  <Select
+                    label="Estado del animal"
+                    error={errors.estado?.message}
+                    options={[
+                      { value: 'activo', label: 'Activo' },
+                      { value: 'inactivo', label: 'Inactivo' },
+                      { value: 'vendido', label: 'Vendido' },
+                      { value: 'gestacion', label: 'Gestación' },
+                      { value: 'fallecido', label: 'Fallecido' },
+                    ]}
+                    {...register('estado')}
+                    required
                   />
+                )}
+
+                {editingAnimal && (
+                  <>
+                    <Input
+                      label="Peso inicial individual (kg)"
+                      type="number"
+                      step="0.01"
+                      error={errors.pesoInicial?.message}
+                      {...register('pesoInicial', { valueAsNumber: true })}
+                    />
+
+                    <Input
+                      label="Peso actual individual (kg)"
+                      type="number"
+                      step="0.01"
+                      error={errors.pesoActual?.message}
+                      {...register('pesoActual', { valueAsNumber: true })}
+                    />
+                  </>
                 )}
               </div>
 
-              {/* Alertas Biológicas Interactivas (Edad vs. Peso) */}
-              {(evaluacionBiologicaForm.alertas.length > 0 ||
-                ((esTipoAvicola(watchTipo) || watchTipo === 'caprino' || watchTipo === 'ovino') && Boolean(evaluacionBiologicaForm.etapa))) && (
-                <div className="bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg space-y-1">
-                  <div className="flex items-center space-x-2 text-amber-800 font-semibold text-sm">
-                    <FiAlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0" />
-                    <span>
-                      Control Biológico de Desarrollo ({evaluacionBiologicaForm.etapa ? `${evaluacionBiologicaForm.etapa} - ` : ''}{evaluacionBiologicaForm.edadMeses} meses de edad)
-                    </span>
-                  </div>
-                  {esTipoAvicola(watchTipo) && 'postura' in evaluacionBiologicaForm && evaluacionBiologicaForm.postura && (
-                    <p className="text-xs text-amber-700 pl-7">
-                      Etapa de postura: {evaluacionBiologicaForm.postura}
-                    </p>
+              {(editingAnimal || cantidadVisible <= 1) ? (
+                <div>
+                  <label htmlFor="foto-animal" className="block text-sm font-medium text-gray-700 mb-1">
+                    Foto del animal
+                  </label>
+                  <input
+                    id="foto-animal"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(event) => setSelectedPhoto(event.target.files?.[0] || null)}
+                    className="block w-full text-sm text-gray-700 file:mr-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:font-semibold file:text-emerald-700 hover:file:bg-emerald-100"
+                  />
+                  <p className="mt-1 text-xs text-gray-500">JPG, PNG o WebP; máximo 5 MB.</p>
+                  {(photoPreviewUrl || editingPhotoUrl) && (
+                    <Image
+                      unoptimized
+                      width={144}
+                      height={144}
+                      src={photoPreviewUrl || editingPhotoUrl!}
+                      alt="Vista previa de la foto del animal"
+                      className="mt-3 h-36 w-36 rounded-lg border border-gray-200 object-cover"
+                    />
                   )}
-                  {evaluacionBiologicaForm.alertas.map((alerta) => (
-                    <p key={`${alerta.tipo}-${alerta.mensaje}`} className="text-xs text-amber-700 pl-7">
-                      {alerta.mensaje}
-                    </p>
-                  ))}
-                  <p className="text-[11px] text-amber-600 pl-7 italic">
-                    (Nota: Estas alertas son advertencias orientativas para evitar inconsistencias de digitación y no bloquean el guardado).
-                  </p>
                 </div>
+              ) : (
+                <p className="text-xs text-gray-500">
+                  Las fotos son individuales; puedes agregarlas al editar cada animal.
+                </p>
+              )}
+
+              {/* Alertas Biológicas Interactivas (Edad vs. Peso) */}
+              {editingAnimal && (
+                (evaluacionBiologicaForm.alertas.length > 0 ||
+                  ((esTipoAvicola(watchTipo) || watchTipo === 'caprino' || watchTipo === 'ovino') &&
+                    Boolean(evaluacionBiologicaForm.etapa))) && (
+                  <div className="bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg space-y-1">
+                    <div className="flex items-center space-x-2 text-amber-800 font-semibold text-sm">
+                      <FiAlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0" />
+                      <span>
+                        Control Biológico de Desarrollo ({evaluacionBiologicaForm.etapa ? `${evaluacionBiologicaForm.etapa} - ` : ''}{evaluacionBiologicaForm.edadMeses} meses de edad)
+                      </span>
+                    </div>
+                    {esTipoAvicola(watchTipo) && 'postura' in evaluacionBiologicaForm && evaluacionBiologicaForm.postura && (
+                      <p className="text-xs text-amber-700 pl-7">
+                        Etapa de postura: {evaluacionBiologicaForm.postura}
+                      </p>
+                    )}
+                    {evaluacionBiologicaForm.alertas.map((alerta) => (
+                      <p key={`${alerta.tipo}-${alerta.mensaje}`} className="text-xs text-amber-700 pl-7">
+                        {alerta.mensaje}
+                      </p>
+                    ))}
+                    <p className="text-[11px] text-amber-600 pl-7 italic">
+                      (Nota: Estas alertas son advertencias orientativas para evitar inconsistencias de digitación y no bloquean el guardado).
+                    </p>
+                  </div>
+                )
               )}
 
               <TextArea
@@ -1689,7 +1766,7 @@ export default function GanadoPage() {
                   Cancelar
                 </Button>
                 <Button type="submit" variant="primary">
-                  {editingAnimal ? 'Actualizar Animal' : 'Crear Animal'}
+                  {editingAnimal ? 'Actualizar Animal' : 'Registrar lote'}
                 </Button>
               </div>
             </form>
@@ -1711,7 +1788,7 @@ export default function GanadoPage() {
                       : animalDetail.tipo === 'ovino'
                         ? validarPesoEdadOvino({
                           fechaNacimiento: animalDetail.fechaNacimiento,
-                          sexo: animalDetail.sexo,
+                          sexo: animalDetail.sexo || 'hembra',
                           peso: null,
                         }).etapa || 'Ovino'
                         : animalDetail.tipo],
@@ -1725,7 +1802,7 @@ export default function GanadoPage() {
                       ? [['Propósito', animalDetail.proposito || 'Sin especificar']]
                       : []),
                     ['Raza', animalDetail.raza || 'Sin especificar'],
-                    ['Sexo', animalDetail.sexo],
+                    ['Sexo', animalDetail.sexo || 'Sin especificar'],
                     ['Fecha de nacimiento', animalDetail.fechaNacimiento],
                     ['Peso actual', animalDetail.pesoActual ? `${animalDetail.pesoActual} kg` : 'Sin registrar'],
                     ['Estado de salud', animalDetail.estadoSalud],

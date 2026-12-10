@@ -9,7 +9,7 @@ export interface Ganado {
   proposito?: 'leche' | 'huevos' | 'carne' | 'lana' | 'doble_proposito' | 'reproduccion' | null;
   produccionEstimadaDiaria?: number | null;
   fechaNacimiento: string;
-  sexo: 'macho' | 'hembra';
+  sexo: 'macho' | 'hembra' | null;
   pesoInicial?: number | null;
   pesoActual?: number | null;
   estadoSalud: 'sano' | 'en_recuperacion' | 'enfermo';
@@ -21,6 +21,12 @@ export interface Ganado {
     id: number;
     nombre: string;
     email?: string;
+  } | null;
+  loteId?: number | null;
+  lote?: {
+    id: number;
+    nombre: string;
+    tipo: 'agricultura' | 'ganaderia';
   } | null;
   activo: boolean;
   fechaRegistro: string;
@@ -73,6 +79,11 @@ export type GanadoFormData = Omit<
   'id' | 'responsableId' | 'responsable' | 'fechaRegistro' | 'produccionLechera' | 'evaluacionBiologica'
 >;
 
+export type CrearGanadoFormData = Omit<GanadoFormData, 'sexo'> & {
+  cantidad: number;
+  sexo?: Ganado['sexo'];
+};
+
 interface ApiResponse<T> {
   success: boolean;
   data: T;
@@ -92,9 +103,12 @@ export const ganadoService = {
     return response.data;
   },
 
-  create: async (data: GanadoFormData, foto?: File | null) => {
+  create: async (data: CrearGanadoFormData, foto?: File | null) => {
     const body = foto ? createAnimalFormData(data, foto) : data;
-    const response = await api.post<ApiResponse<Ganado>>('/ganado', body, foto ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
+    const response = await api.post<ApiResponse<Ganado> & {
+      animales?: Ganado[];
+      cantidadRegistrada?: number;
+    }>('/ganado', body, foto ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
     return response.data;
   },
 
