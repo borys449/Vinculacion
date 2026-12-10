@@ -20,9 +20,6 @@ import {
   Ganado,
   GanadoFormData,
   CrearGanadoFormData,
-  ProduccionLecheraStats,
-  RegistroLechero,
-  ResumenControlLechero,
 } from '@/services/ganado.service';
 import { fincaService, Lote } from '@/services/finca.service';
 import {
@@ -66,14 +63,8 @@ import {
   FiSearch,
   FiFilter,
   FiAlertTriangle,
-  FiDroplet,
-  FiCalendar,
-  FiCheckCircle,
-  FiInfo,
-  FiEye,
 } from 'react-icons/fi';
-import { GiCow, GiMilkCarton } from 'react-icons/gi';
-import { format, isValid } from 'date-fns';
+import { GiCow } from 'react-icons/gi';
 import toast from 'react-hot-toast';
 
 function getErrorMessage(error: unknown): string {
@@ -85,6 +76,34 @@ function getErrorMessage(error: unknown): string {
 
 function esTipoAvicola(tipo: Ganado['tipo']): boolean {
   return tipo === 'avicola' || tipo === 'oviparo';
+}
+
+function getTipoGanadoLabel(tipo: Ganado['tipo']): string {
+  if (esTipoAvicola(tipo)) return 'Avícola';
+  const tipos: Record<Ganado['tipo'], string> = {
+    bovino: 'Bovino',
+    porcino: 'Porcino',
+    ovino: 'Ovino',
+    caprino: 'Caprino',
+    avicola: 'Avícola',
+    oviparo: 'Avícola',
+    otro: 'Otro',
+  };
+  return tipos[tipo];
+}
+
+function getCantidadAnimalLabel(tipo: Ganado['tipo'], cantidad: number): string {
+  const sustantivos: Record<Ganado['tipo'], [string, string]> = {
+    bovino: ['bovino', 'bovinos'],
+    porcino: ['porcino', 'porcinos'],
+    ovino: ['ovino', 'ovinos'],
+    caprino: ['caprino', 'caprinos'],
+    avicola: ['ave', 'aves'],
+    oviparo: ['ave', 'aves'],
+    otro: ['animal', 'animales'],
+  };
+  const [singular, plural] = sustantivos[tipo];
+  return `${cantidad} ${cantidad === 1 ? singular : plural}`;
 }
 
 export default function GanadoPage() {
@@ -108,9 +127,6 @@ export default function GanadoPage() {
     }
   }, [user, authLoading, router]);
 
-  // Pestañas principales
-  const [activeTab, setActiveTab] = useState<'inventario' | 'leche'>('inventario');
-
   // Estados de datos
   const [ganado, setGanado] = useState<Ganado[]>([]);
   const [lotesGanaderos, setLotesGanaderos] = useState<Lote[]>([]);
@@ -118,11 +134,7 @@ export default function GanadoPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAnimal, setEditingAnimal] = useState<Ganado | null>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
-  const [animalDetail, setAnimalDetail] = useState<Ganado | null>(null);
-  const [detailModalOpen, setDetailModalOpen] = useState(false);
-  const [detailPhotoUrl, setDetailPhotoUrl] = useState<string | null>(null);
   const [editingPhotoUrl, setEditingPhotoUrl] = useState<string | null>(null);
-  const [detailPhotoLoading, setDetailPhotoLoading] = useState(false);
   const photoPreviewUrl = useMemo(
     () => (selectedPhoto ? URL.createObjectURL(selectedPhoto) : null),
     [selectedPhoto]
@@ -159,51 +171,11 @@ export default function GanadoPage() {
     };
   }, [modalOpen, editingAnimal?.id, editingAnimal?.foto]);
 
-  useEffect(() => {
-    if (!detailModalOpen || !animalDetail?.foto) {
-      return;
-    }
-
-    let active = true;
-    let objectUrl: string | null = null;
-    ganadoService.getPhoto(animalDetail.id)
-      .then((blob) => {
-        if (active) {
-          objectUrl = URL.createObjectURL(blob);
-          setDetailPhotoUrl(objectUrl);
-        }
-      })
-      .catch((error: unknown) => {
-        console.error('Error loading animal photo:', error);
-        if (active) setDetailPhotoUrl(null);
-      })
-      .finally(() => {
-        if (active) setDetailPhotoLoading(false);
-      });
-
-    return () => {
-      active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [detailModalOpen, animalDetail?.id, animalDetail?.foto]);
-
   // Estados para búsqueda y filtrado de inventario
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('todos');
   const [propositoFilter, setPropositoFilter] = useState('todos');
   const [loteFilter, setLoteFilter] = useState('todos');
-
-  // Estados para Control Lechero
-  const [resumenLechero, setResumenLechero] = useState<ResumenControlLechero | null>(null);
-  const [selectedBovinoId, setSelectedBovinoId] = useState<number | null>(null);
-  const [perfilLecheroVacaRaw, setPerfilLecheroVacaRaw] = useState<ProduccionLecheraStats | null>(null);
-  const [ordenioModalOpen, setOrdenioModalOpen] = useState(false);
-  const [ordenioBovinoId, setOrdenioBovinoId] = useState<number | ''>('');
-  const [ordenioCantidad, setOrdenioCantidad] = useState<string>('');
-  const [ordenioFecha, setOrdenioFecha] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [ordenioSesion, setOrdenioSesion] = useState<'mañana' | 'tarde' | 'completa'>('completa');
-  const [ordenioObservaciones, setOrdenioObservaciones] = useState<string>('');
-  const [guardandoOrdenio, setGuardandoOrdenio] = useState(false);
 
   // Formulario de Ganado
   const {
@@ -222,13 +194,10 @@ export default function GanadoPage() {
       especie: '',
       raza: '',
       proposito: 'leche',
-      produccionEstimadaDiaria: 0,
       fechaNacimiento: '',
       sexo: '',
       estadoSalud: 'sano',
       estado: 'activo',
-      pesoInicial: 0,
-      pesoActual: 0,
       observaciones: '',
       activo: true,
       loteId: undefined,
@@ -242,12 +211,8 @@ export default function GanadoPage() {
   const watchRaza = useWatch({ control, name: 'raza' });
   const watchFechaNacimiento = useWatch({ control, name: 'fechaNacimiento' });
   const watchSexo = useWatch({ control, name: 'sexo' });
-  const watchCantidad = useWatch({ control, name: 'cantidad' });
-  const watchPesoActual = useWatch({ control, name: 'pesoActual' });
-  const watchPesoInicial = useWatch({ control, name: 'pesoInicial' });
   const sexoConocido = watchSexo === 'macho' || watchSexo === 'hembra';
   const sexoParaValidar = watchSexo === 'macho' ? 'macho' : 'hembra';
-  const cantidadVisible = typeof watchCantidad === 'number' ? watchCantidad : 0;
 
   // Opciones de raza dinámicas filtradas por propósito
   const opcionesRaza = useMemo(() => {
@@ -310,12 +275,7 @@ export default function GanadoPage() {
     if (!watchFechaNacimiento) {
       return { edadMeses: null, etapa: '', alertas: [] };
     }
-    let pesoAValidar: number | null = null;
-    if (typeof watchPesoActual === 'number' && watchPesoActual > 0) {
-      pesoAValidar = watchPesoActual;
-    } else if (typeof watchPesoInicial === 'number' && watchPesoInicial > 0) {
-      pesoAValidar = watchPesoInicial;
-    }
+    const pesoAValidar: number | null = null;
 
     if (watchTipo === 'bovino') {
       const res = validarPesoEdadBovino(watchFechaNacimiento, pesoAValidar);
@@ -366,7 +326,7 @@ export default function GanadoPage() {
     }
 
     return { edadMeses: null, etapa: '', alertas: [] };
-  }, [watchTipo, watchEspecie, watchProposito, watchRaza, sexoConocido, sexoParaValidar, watchFechaNacimiento, watchPesoActual, watchPesoInicial]);
+  }, [watchTipo, watchEspecie, watchProposito, watchRaza, sexoConocido, sexoParaValidar, watchFechaNacimiento]);
 
   // Cargar inventario de ganado
   const fetchGanado = async () => {
@@ -383,71 +343,27 @@ export default function GanadoPage() {
     }
   };
 
-  // Cargar resumen de control lechero
-  const fetchControlLechero = async () => {
-    try {
-      const response = await ganadoService.getResumenControlLechero();
-      if (response.success) {
-        setResumenLechero(response.data);
-      }
-    } catch (error) {
-      console.error('Error fetching resumen lechero:', error);
-    }
-  };
-
-  // Cargar perfil lechero de la vaca seleccionada
-  const fetchPerfilVaca = async (id: number) => {
-    try {
-      const response = await ganadoService.getControlLechero(id);
-      if (response.success) {
-        setPerfilLecheroVacaRaw(response.data);
-      }
-    } catch (error) {
-      console.error('Error fetching perfil vaca:', error);
-    }
-  };
-
   useEffect(() => {
     if (!authLoading && user && (user.tipo === 'administrador' || user.area === 'ganaderia')) {
       fincaService.getLotes().then((res) => {
         if (res.success) {
-          setLotesGanaderos(res.data.filter((l: any) => l.tipo === 'ganaderia'));
+          setLotesGanaderos(res.data.filter((lote: Lote) => lote.tipo === 'ganaderia'));
         }
       }).catch(console.error);
       // These effects fetch remote data; their state updates occur after the requests resolve.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       void fetchGanado();
-      void fetchControlLechero();
     }
   }, [authLoading, user]);
 
-  useEffect(() => {
-    // The profile state is updated asynchronously when the API request completes.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (selectedBovinoId) void fetchPerfilVaca(selectedBovinoId);
-  }, [selectedBovinoId]);
-
-  // Lista de solo bovinos para el control lechero
-  const bovinosList = useMemo(() => {
-    return ganado.filter((g) => g.tipo === 'bovino');
-  }, [ganado]);
-
-  const perfilLecheroVaca =
-    perfilLecheroVacaRaw?.ganadoId === selectedBovinoId ? perfilLecheroVacaRaw : null;
-
-  const abrirPestanaLechera = () => {
-    setActiveTab('leche');
-    if (!selectedBovinoId && bovinosList.length > 0) {
-      setSelectedBovinoId(bovinosList[0].id);
-    }
-  };
-
-  // Filtrado de inventario
   const filteredGanado = ganado.filter((animal) => {
+    const search = searchTerm.toLowerCase();
     const matchesSearch =
-      (animal.identificacion?.toLowerCase() || '').includes(searchTerm.toLowerCase()) ||
-      (animal.raza?.toLowerCase() || '').includes(searchTerm.toLowerCase());
-
+      (animal.lote?.nombre || '').toLowerCase().includes(search) ||
+      animal.identificacion.toLowerCase().includes(search) ||
+      getTipoGanadoLabel(animal.tipo).toLowerCase().includes(search) ||
+      (animal.especie || '').toLowerCase().includes(search) ||
+      (animal.raza || '').toLowerCase().includes(search);
     const matchesStatus = statusFilter === 'todos' || animal.estado === statusFilter;
     const matchesProposito =
       propositoFilter === 'todos' || animal.proposito === propositoFilter;
@@ -456,58 +372,47 @@ export default function GanadoPage() {
 
     return matchesSearch && matchesStatus && matchesProposito && matchesLote;
   });
+  const totalAnimalesFiltrados = filteredGanado.reduce(
+    (total, grupo) => total + grupo.cantidad,
+    0
+  );
 
   const onSubmit: SubmitHandler<GanadoSchemaType> = async (data) => {
     try {
-      const {
-        cantidad,
-        ...datosFormulario
-      } = data;
       const payload: GanadoFormData = {
-        ...datosFormulario,
+        ...data,
+        cantidad: data.cantidad,
         identificacion: data.identificacion.trim(),
         raza: data.raza?.trim() || '',
         observaciones: data.observaciones?.trim() || '',
         sexo: data.sexo || null,
-        pesoInicial: editingAnimal ? data.pesoInicial || null : null,
-        pesoActual: editingAnimal ? data.pesoActual || null : null,
         tipo: esTipoAvicola(data.tipo) ? 'avicola' : data.tipo,
         especie: esTipoAvicola(data.tipo) ? data.especie || null : null,
         proposito: (data.tipo === 'bovino' || data.tipo === 'porcino' || data.tipo === 'caprino' || data.tipo === 'ovino' || esTipoAvicola(data.tipo))
           ? data.proposito || null
           : null,
-        produccionEstimadaDiaria:
-          data.tipo === 'bovino' ? Number(data.produccionEstimadaDiaria || 0) : 0,
       };
 
       if (editingAnimal) {
         const res = await ganadoService.update(editingAnimal.id, payload, selectedPhoto);
-        toast.success('Animal actualizado exitosamente');
+        toast.success('Lote actualizado exitosamente');
         if (res.advertenciasBiologicas?.length) {
           toast(res.advertenciasBiologicas[0], { icon: '⚠️', duration: 5000 });
         }
       } else {
         const datosLote: CrearGanadoFormData = {
           ...payload,
-          cantidad,
           sexo: null,
-          pesoInicial: null,
-          pesoActual: null,
           estado: 'activo',
           activo: true,
         };
-        const fotoIndividual = cantidad === 1 ? selectedPhoto : null;
-        const res = await ganadoService.create(datosLote, fotoIndividual);
-        toast.success(cantidad === 1 ? 'Animal registrado exitosamente' : `${cantidad} animales registrados exitosamente`);
+        const res = await ganadoService.create(datosLote, selectedPhoto);
+        toast.success(`Lote registrado con ${getCantidadAnimalLabel(data.tipo, data.cantidad)}`);
         if (res.advertenciasBiologicas?.length) {
           toast(res.advertenciasBiologicas[0], { icon: '⚠️', duration: 5000 });
         }
       }
       await fetchGanado();
-      await fetchControlLechero();
-      if (selectedBovinoId) {
-        await fetchPerfilVaca(selectedBovinoId);
-      }
       handleCloseModal();
     } catch (error: unknown) {
       console.error('Error saving ganado:', error);
@@ -516,12 +421,11 @@ export default function GanadoPage() {
   };
 
   const handleDelete = async (id: number) => {
-    if (confirm('¿Está seguro de eliminar este animal?')) {
+    if (confirm('¿Está seguro de eliminar este lote de ganado?')) {
       try {
         await ganadoService.delete(id);
-        toast.success('Animal eliminado');
+        toast.success('Lote eliminado');
         void fetchGanado();
-        void fetchControlLechero();
       } catch (error: unknown) {
         console.error('Error deleting ganado:', error);
         toast.error(`Error al eliminar: ${getErrorMessage(error)}`);
@@ -549,21 +453,18 @@ export default function GanadoPage() {
     }
     reset({
       identificacion: animal.identificacion,
-      cantidad: 1,
+      cantidad: animal.cantidad,
       tipo: esTipoAvicola(animal.tipo) ? 'avicola' : animal.tipo,
       especie: animal.especie || '',
       raza: animal.raza || '',
       proposito,
-      produccionEstimadaDiaria: animal.produccionEstimadaDiaria || 0,
       fechaNacimiento: animal.fechaNacimiento ? animal.fechaNacimiento.split('T')[0] : '',
       sexo: animal.sexo || '',
-      pesoInicial: animal.pesoInicial || 0,
-      pesoActual: animal.pesoActual || 0,
       estadoSalud: animal.estadoSalud,
       estado: animal.estado,
       observaciones: animal.observaciones || '',
       activo: animal.activo,
-      loteId: (animal as any).loteId || undefined,
+      loteId: animal.loteId || animal.lote?.id || undefined,
     });
     setModalOpen(true);
   };
@@ -579,13 +480,10 @@ export default function GanadoPage() {
       especie: '',
       raza: 'Holstein Friesian',
       proposito: 'leche',
-      produccionEstimadaDiaria: 0,
       fechaNacimiento: '',
       sexo: '',
       estadoSalud: 'sano',
       estado: 'activo',
-      pesoInicial: 0,
-      pesoActual: 0,
       observaciones: '',
       activo: true,
       loteId: undefined,
@@ -598,84 +496,6 @@ export default function GanadoPage() {
     setEditingAnimal(null);
     setSelectedPhoto(null);
     setEditingPhotoUrl(null);
-  };
-
-  const handleViewDetails = async (animal: Ganado) => {
-    try {
-      const response = await ganadoService.getById(animal.id);
-      setAnimalDetail(response.data);
-      setDetailPhotoUrl(null);
-      setDetailPhotoLoading(Boolean(response.data.foto));
-      setDetailModalOpen(true);
-    } catch (error: unknown) {
-      console.error('Error loading animal details:', error);
-      toast.error(`No se pudo cargar el detalle: ${getErrorMessage(error)}`);
-    }
-  };
-
-  const handleCloseDetails = () => {
-    setDetailModalOpen(false);
-    setDetailPhotoUrl(null);
-    setDetailPhotoLoading(false);
-  };
-
-  // Guardar Ordeño Diario
-  const handleGuardarOrdenio = async (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!ordenioBovinoId) {
-      toast.error('Seleccione un bovino para registrar el ordeño');
-      return;
-    }
-    const litrosNum = Number.parseFloat(ordenioCantidad);
-    if (Number.isNaN(litrosNum) || litrosNum <= 0) {
-      toast.error('Ingrese una cantidad válida de litros mayor a cero');
-      return;
-    }
-
-    setGuardandoOrdenio(true);
-    try {
-      await ganadoService.registrarOrdenio(Number(ordenioBovinoId), {
-        cantidad: litrosNum,
-        fecha: ordenioFecha,
-        sesion: ordenioSesion,
-        observaciones: ordenioObservaciones,
-      });
-
-      toast.success(`Ordeño de ${litrosNum} L registrado con éxito`);
-      setOrdenioModalOpen(false);
-      setOrdenioCantidad('');
-      setOrdenioObservaciones('');
-
-      // Refrescar datos
-      await fetchControlLechero();
-      if (selectedBovinoId) {
-        await fetchPerfilVaca(selectedBovinoId);
-      }
-    } catch (error: unknown) {
-      console.error('Error registrando ordeño:', error);
-      toast.error(`Error al registrar ordeño: ${getErrorMessage(error)}`);
-    } finally {
-      setGuardandoOrdenio(false);
-    }
-  };
-
-  const abrirModalOrdenio = (bovinoId?: number) => {
-    if (bovinoId) {
-      setOrdenioBovinoId(bovinoId);
-    } else if (selectedBovinoId) {
-      setOrdenioBovinoId(selectedBovinoId);
-    } else if (bovinosList.length > 0) {
-      setOrdenioBovinoId(bovinosList[0].id);
-    }
-    setOrdenioFecha(new Date().toISOString().split('T')[0]);
-    setOrdenioCantidad('');
-    setOrdenioObservaciones('');
-    setOrdenioModalOpen(true);
-  };
-
-  const irAControlLecheroVaca = (bovinoId: number) => {
-    setSelectedBovinoId(bovinoId);
-    setActiveTab('leche');
   };
 
   // Mapeo estético de badges
@@ -703,34 +523,38 @@ export default function GanadoPage() {
   };
 
   const columns = [
-    { key: 'identificacion', label: 'Identificación' },
     {
-      key: 'tipo',
-      label: 'Tipo de animal',
-      render: (value: string, row: Ganado) => {
-        if (esTipoAvicola(value as Ganado['tipo'])) return 'Avícola';
-        const tipos: Record<Ganado['tipo'], string> = {
-          bovino: 'Bovino',
-          porcino: 'Porcino',
-          ovino: 'Ovino',
-          caprino: 'Caprino',
-          avicola: 'Avícola',
-          oviparo: 'Avícola',
-          otro: 'Otro',
-        };
-        return tipos[value as Ganado['tipo']] || row.tipo;
-      },
+      key: 'loteId',
+      label: 'Lote',
+      render: (_value: unknown, row: Ganado) => (
+        <div>
+          <div className="font-semibold text-gray-900">
+            {row.lote?.nombre ||
+              lotesGanaderos.find((lote) => lote.id === row.loteId)?.nombre ||
+              'Sin lote'}
+          </div>
+          <div className="text-xs text-gray-500">
+            {row.identificacion} · {getTipoGanadoLabel(row.tipo)}
+            {row.especie
+              ? ` · ${ESPECIES_AVICOLAS.find((especie) =>
+                especie.value === row.especie
+              )?.label || row.especie}`
+              : ''}
+          </div>
+        </div>
+      ),
     },
     {
-      key: 'especie',
-      label: 'Especie',
-      render: (value?: string) =>
-        ESPECIES_AVICOLAS.find((especie) => especie.value === value)?.label || '-',
+      key: 'raza',
+      label: 'Raza',
+      render: (_value: unknown, row: Ganado) =>
+        row.raza || 'Sin especificar',
     },
     {
       key: 'proposito',
       label: 'Propósito',
-      render: (value: string, row: Ganado) => {
+      render: (_value: unknown, row: Ganado) => {
+        const value = row.proposito;
         if (
           (!esTipoAvicola(row.tipo) &&
             row.tipo !== 'bovino' &&
@@ -747,30 +571,20 @@ export default function GanadoPage() {
         );
       },
     },
-    { key: 'raza', label: 'Raza' },
     {
-      key: 'loteId',
-      label: 'Lote',
-      render: (value: number | null | undefined, row: Ganado) =>
-        row.lote?.nombre ||
-        lotesGanaderos.find((lote) => lote.id === (value ?? row.loteId))?.nombre ||
-        'Sin lote',
-    },
-    {
-      key: 'sexo',
-      label: 'Sexo',
-      render: (value: Ganado['sexo']) =>
-        value ? value.charAt(0).toUpperCase() + value.slice(1) : 'Sin especificar',
-    },
-    {
-      key: 'pesoActual',
-      label: 'Peso (kg)',
-      render: (value?: number) => (value ? `${value} kg` : 'N/A'),
+      key: 'cantidad',
+      label: 'Cantidad en el lote',
+      render: (_value: unknown, row: Ganado) => (
+        <span className="font-semibold text-emerald-800">
+          {getCantidadAnimalLabel(row.tipo, row.cantidad)}
+        </span>
+      ),
     },
     {
       key: 'estadoSalud',
       label: 'Salud',
-      render: (value: string) => {
+      render: (_value: unknown, row: Ganado) => {
+        const value = row.estadoSalud;
         let badgeStyles = 'bg-gray-100 text-gray-800';
         if (value === 'sano') badgeStyles = 'bg-green-100 text-green-800';
         if (value === 'en_recuperacion') badgeStyles = 'bg-yellow-100 text-yellow-800';
@@ -792,23 +606,17 @@ export default function GanadoPage() {
     {
       key: 'estado',
       label: 'Estado',
-      render: (value: string) => (
-        <span
-          className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-            estadoColors[value] || 'bg-gray-100 text-gray-800'
-          }`}
-        >
-          {value ? value.charAt(0).toUpperCase() + value.slice(1) : 'Activo'}
-        </span>
-      ),
-    },
-    {
-      key: 'fechaNacimiento',
-      label: 'Nacimiento',
-      render: (value: string) => {
-        if (!value) return 'N/A';
-        const fechaSegura = new Date(value.replace(/-/g, '/'));
-        return isValid(fechaSegura) ? format(fechaSegura, 'dd/MM/yyyy') : value;
+      render: (_value: unknown, row: Ganado) => {
+        const value = row.estado;
+        return (
+          <span
+            className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+              estadoColors[value] || 'bg-gray-100 text-gray-800'
+            }`}
+          >
+            {value ? value.charAt(0).toUpperCase() + value.slice(1) : 'Activo'}
+          </span>
+        );
       },
     },
     {
@@ -817,33 +625,18 @@ export default function GanadoPage() {
       render: (_value: unknown, row: Ganado) => (
         <div className="flex items-center space-x-2">
           <button
-            onClick={() => handleViewDetails(row)}
-            className="p-1.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-md transition-colors"
-            title="Ver detalle"
-            aria-label={`Ver detalle de ${row.identificacion}`}
-          >
-            <FiEye className="h-4 w-4" />
-          </button>
-          {row.tipo === 'bovino' && (
-            <button
-              onClick={() => irAControlLecheroVaca(row.id)}
-              className="p-1.5 text-cyan-700 bg-cyan-50 hover:bg-cyan-100 rounded-md transition-colors"
-              title="Ver Control Lechero"
-            >
-              <FiDroplet className="h-4 w-4" />
-            </button>
-          )}
-          <button
             onClick={() => handleEdit(row)}
-            className="p-1.5 text-blue-600 hover:text-blue-800 rounded-md hover:bg-blue-50 transition-colors"
-            title="Editar Animal"
+            className="rounded-md bg-blue-50 p-2 text-blue-700 transition-colors hover:bg-blue-100"
+            title="Editar lote"
+            aria-label={`Editar lote ${row.identificacion}`}
           >
             <FiEdit className="h-4 w-4" />
           </button>
           <button
-            onClick={() => handleDelete(row.id)}
-            className="p-1.5 text-red-600 hover:text-red-800 rounded-md hover:bg-red-50 transition-colors"
-            title="Eliminar Animal"
+            onClick={() => void handleDelete(row.id)}
+            className="rounded-md bg-red-50 p-2 text-red-700 transition-colors hover:bg-red-100"
+            title="Eliminar lote"
+            aria-label={`Eliminar lote ${row.identificacion}`}
           >
             <FiTrash2 className="h-4 w-4" />
           </button>
@@ -851,38 +644,6 @@ export default function GanadoPage() {
       ),
     },
   ];
-
-  let detailPhotoContent;
-  if (detailPhotoLoading) {
-    detailPhotoContent = (
-      <div className="flex h-40 items-center justify-center rounded-xl bg-gray-50 text-gray-500">
-        Cargando foto...
-      </div>
-    );
-  } else if (detailPhotoUrl && animalDetail) {
-    detailPhotoContent = (
-      <Image
-        unoptimized
-        width={800}
-        height={512}
-        src={detailPhotoUrl}
-        alt={`Foto de ${animalDetail.identificacion}`}
-        className="h-64 w-full rounded-xl bg-gray-50 object-contain"
-      />
-    );
-  } else if (animalDetail?.foto) {
-    detailPhotoContent = (
-      <div className="flex h-40 items-center justify-center rounded-xl bg-gray-50 text-gray-500">
-        No se pudo cargar la foto del animal.
-      </div>
-    );
-  } else {
-    detailPhotoContent = (
-      <div className="flex h-40 items-center justify-center rounded-xl bg-gray-50 text-gray-500">
-        Este animal todavía no tiene foto.
-      </div>
-    );
-  }
 
   // Pantalla de carga mientras valida permisos
   if (authLoading || (!user || (user.tipo !== 'administrador' && user.area !== 'ganaderia'))) {
@@ -897,60 +658,27 @@ export default function GanadoPage() {
     <ProtectedRoute>
       <DashboardLayout>
         <div className="space-y-6">
-          {/* Barra de Pestañas Superior */}
-          <div className="flex flex-wrap items-center justify-between border-b border-gray-200 gap-4 pb-2">
-            <div className="flex space-x-2">
-              <button
-                onClick={() => setActiveTab('inventario')}
-                className={`flex items-center px-4 py-2.5 text-sm font-semibold rounded-lg transition-all ${
-                  activeTab === 'inventario'
-                    ? 'bg-green-600 text-white shadow-sm'
-                    : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-                }`}
-              >
-                <GiCow className="mr-2 h-5 w-5" />
-                Inventario de Ganado ({ganado.length})
-              </button>
-
-              <button
-                onClick={abrirPestanaLechera}
-                className={`flex items-center px-4 py-2.5 text-sm font-semibold rounded-lg transition-all ${
-                  activeTab === 'leche'
-                    ? 'bg-cyan-600 text-white shadow-sm'
-                    : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-                }`}
-              >
-                <GiMilkCarton className="mr-2 h-5 w-5" />
-                Control Lechero (Bovinos)
-              </button>
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 pb-4">
+            <div>
+              <h1 className="flex items-center text-xl font-bold text-gray-900">
+                <GiCow className="mr-2 h-6 w-6 text-green-700" />
+                Inventario de ganado por lote
+              </h1>
+              <p className="mt-1 text-sm text-gray-500">
+                Registra y administra grupos de animales por lote y cantidad.
+              </p>
             </div>
-
-            <div className="flex items-center space-x-3">
-              {activeTab === 'leche' && (
-                <Button
-                  onClick={() => abrirModalOrdenio()}
-                  variant="primary"
-                  className="!bg-cyan-600 hover:!bg-cyan-700"
-                  icon={<FiPlus />}
-                >
-                  + Registrar Ordeño Diario
-                </Button>
-              )}
-              {activeTab === 'inventario' && (
-                <Button onClick={handleOpenNewModal} icon={<FiPlus />}>
-                  Nuevo Animal
-                </Button>
-              )}
-            </div>
+            <Button onClick={handleOpenNewModal} icon={<FiPlus />}>
+              Registrar lote
+            </Button>
           </div>
 
           {/* ========================================================================= */}
           {/* PESTAÑA 1: INVENTARIO DE GANADO */}
           {/* ========================================================================= */}
-          {activeTab === 'inventario' && (
-            <Card
-              title="Gestión de Ganado"
-              subtitle="Administra bovinos, porcinos y demás especies de la finca"
+          <Card
+              title="Inventario por lote"
+              subtitle="Consulta y gestiona las cantidades de cada especie agrupadas por lote"
             >
               {/* Barra de búsqueda y filtros */}
               <div className="flex flex-col md:flex-row gap-4 mb-6 items-center justify-between bg-gray-50 p-4 rounded-xl border border-gray-100">
@@ -960,7 +688,7 @@ export default function GanadoPage() {
                   </span>
                   <input
                     type="text"
-                    placeholder="Buscar por ID o Raza..."
+                    placeholder="Buscar por lote, especie, raza o identificación..."
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="w-full pl-9 pr-4 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all"
@@ -1018,310 +746,34 @@ export default function GanadoPage() {
                   <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-green-600"></div>
                 </div>
               ) : (
-                <Table columns={columns} data={filteredGanado} />
+                <div className="space-y-3">
+                  <p className="text-sm text-gray-600">
+                    {totalAnimalesFiltrados} {totalAnimalesFiltrados === 1 ? 'animal' : 'animales'} en{' '}
+                    {filteredGanado.length} {filteredGanado.length === 1 ? 'grupo' : 'grupos'} de lote
+                    {loteFilter !== 'todos' ? ' (filtro aplicado)' : ''}.
+                  </p>
+                  <Table
+                    columns={columns}
+                    data={filteredGanado}
+                    emptyMessage="No hay lotes ganaderos que coincidan con los filtros seleccionados."
+                  />
+                </div>
               )}
-            </Card>
-          )}
+          </Card>
 
           {/* ========================================================================= */}
-          {/* PESTAÑA 2: CONTROL LECHERO (BOVINOS) */}
-          {/* ========================================================================= */}
-          {activeTab === 'leche' && (
-            <div className="space-y-6">
-              {/* Tarjetas informativas de resumen */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {/* Tarjeta 1: Producción de Hoy */}
-                <div className="bg-gradient-to-br from-cyan-50 to-white rounded-xl shadow-sm border border-cyan-200 p-6 relative overflow-hidden">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-semibold text-cyan-700 tracking-wide uppercase">
-                        Producción de Hoy
-                      </p>
-                      <div className="flex items-baseline space-x-2 mt-2">
-                        <span className="text-3xl font-extrabold text-cyan-900">
-                          {resumenLechero?.produccionHoy ?? 0}
-                        </span>
-                        <span className="text-base font-semibold text-cyan-700">Litros</span>
-                      </div>
-                      <p className="text-xs text-gray-500 mt-1 flex items-center">
-                        <FiCalendar className="mr-1 h-3.5 w-3.5" />
-                        {format(new Date(), 'dd MMMM yyyy')}
-                      </p>
-                    </div>
-                    <div className="h-12 w-12 bg-cyan-100 rounded-full flex items-center justify-center text-cyan-600">
-                      <FiDroplet className="h-6 w-6" />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Tarjeta 2: Promedio Diario (Calculado) */}
-                <div className="bg-gradient-to-br from-blue-50 to-white rounded-xl shadow-sm border border-blue-200 p-6 relative overflow-hidden">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="flex items-center space-x-2">
-                        <p className="text-sm font-semibold text-blue-700 tracking-wide uppercase">
-                          Promedio Diario (Calculado)
-                        </p>
-                      </div>
-                      <div className="flex items-baseline space-x-2 mt-2">
-                        <span className="text-3xl font-extrabold text-blue-900">
-                          {resumenLechero?.promedioDiario ?? 0}
-                        </span>
-                        <span className="text-base font-semibold text-blue-700">L / animal</span>
-                      </div>
-                      <p className="text-xs text-gray-500 mt-1">
-                        Suma del mes / Días con ordeño
-                      </p>
-                    </div>
-                    <div className="h-12 w-12 bg-blue-100 rounded-full flex items-center justify-center text-blue-600">
-                      <GiMilkCarton className="h-7 w-7" />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Tarjeta 3: Total Acumulado del Mes */}
-                <div className="bg-gradient-to-br from-indigo-50 to-white rounded-xl shadow-sm border border-indigo-200 p-6 relative overflow-hidden">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-semibold text-indigo-700 tracking-wide uppercase">
-                        Total Acumulado del Mes
-                      </p>
-                      <div className="flex items-baseline space-x-2 mt-2">
-                        <span className="text-3xl font-extrabold text-indigo-900">
-                          {resumenLechero?.totalMes ?? 0}
-                        </span>
-                        <span className="text-base font-semibold text-indigo-700">Litros</span>
-                      </div>
-                      <p className="text-xs text-gray-500 mt-1">
-                        Suma directa de registros en {format(new Date(), 'MMMM')}
-                      </p>
-                    </div>
-                    <div className="h-12 w-12 bg-indigo-100 rounded-full flex items-center justify-center text-indigo-600">
-                      <FiCheckCircle className="h-6 w-6" />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Selector de Bovino y Perfil Lechero Individual */}
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-6">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4">
-                  <div>
-                    <h3 className="text-lg font-bold text-gray-900 flex items-center">
-                      <GiCow className="mr-2 text-cyan-600 h-6 w-6" />
-                      Perfil de Producción Lechera por Animal (Estimada vs. Real)
-                    </h3>
-                    <p className="text-sm text-gray-500">
-                      Selecciona un bovino para evaluar su rendimiento individual en tiempo real
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-medium text-gray-700 whitespace-nowrap">
-                      Bovino:
-                    </span>
-                    <select
-                      value={selectedBovinoId || ''}
-                      onChange={(e) => setSelectedBovinoId(Number(e.target.value))}
-                      className="bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 font-medium focus:ring-2 focus:ring-cyan-500 focus:outline-none min-w-[240px]"
-                    >
-                      {bovinosList.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.identificacion} — {b.raza || 'Sin raza'} (
-                          {b.proposito ? b.proposito.replace('_', ' ') : 'General'})
-                        </option>
-                      ))}
-                    </select>
-
-                    <Button
-                      onClick={() => abrirModalOrdenio(selectedBovinoId || undefined)}
-                      variant="primary"
-                      className="!bg-cyan-600 hover:!bg-cyan-700 whitespace-nowrap"
-                      icon={<FiPlus />}
-                    >
-                      Ordeñar Vaca
-                    </Button>
-                  </div>
-                </div>
-
-                {perfilLecheroVaca ? (
-                  <div className="space-y-6">
-                    {/* Banner explicativo de estado Híbrido: Estimada vs Real */}
-                    {perfilLecheroVaca.tieneRegistros ? (
-                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-start space-x-3">
-                        <FiCheckCircle className="text-emerald-600 h-5 w-5 mt-0.5 flex-shrink-0" />
-                        <div>
-                          <p className="text-sm font-bold text-emerald-900">
-                            Producción en Base a Registros Reales del Mes
-                          </p>
-                          <p className="text-xs text-emerald-700 mt-0.5">
-                            El Promedio Diario Real se calcula dividiendo la suma de litros del mes
-                            actual ({perfilLecheroVaca.totalMensualReal} L) entre los días con ordeño
-                            registrado ({perfilLecheroVaca.diasConRegistro} días).
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start space-x-3">
-                        <FiInfo className="text-amber-600 h-5 w-5 mt-0.5 flex-shrink-0" />
-                        <div>
-                          <p className="text-sm font-bold text-amber-900">
-                            Sin Registros Previos en el Mes — Modo Proyección Estimada
-                          </p>
-                          <p className="text-xs text-amber-700 mt-0.5">
-                            Esta vaca aún no cuenta con lecturas de ordeño registradas en este mes.
-                            El promedio diario y la proyección mensual se calculan en base a la{' '}
-                            <strong>
-                              Producción Diaria Estimada ({perfilLecheroVaca.produccionEstimadaDiaria} L/día)
-                            </strong>{' '}
-                            ingresada durante su registro inicial.
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Fichas de Métricas Comparativas */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                      <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider block">
-                          Promedio Diario Actual
-                        </span>
-                        <span className="text-2xl font-bold text-gray-900 mt-1 block">
-                          {perfilLecheroVaca.promedioDiarioCalculado} L/día
-                        </span>
-                        <span
-                          className={`inline-block px-2 py-0.5 mt-2 rounded-full text-xs font-semibold ${
-                            perfilLecheroVaca.tieneRegistros
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {perfilLecheroVaca.tieneRegistros ? 'Real Calculado' : 'Estimación Inicial'}
-                        </span>
-                      </div>
-
-                      <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider block">
-                          Total del Mes (Real)
-                        </span>
-                        <span className="text-2xl font-bold text-gray-900 mt-1 block">
-                          {perfilLecheroVaca.totalMensualReal} Litros
-                        </span>
-                        <span className="text-xs text-gray-500 mt-2 block">
-                          En {perfilLecheroVaca.diasConRegistro} días con registro
-                        </span>
-                      </div>
-
-                      <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider block">
-                          Producción Hoy
-                        </span>
-                        <span className="text-2xl font-bold text-cyan-700 mt-1 block">
-                          {perfilLecheroVaca.produccionHoy} Litros
-                        </span>
-                        <span className="text-xs text-gray-500 mt-2 block">
-                          Registrado el día de hoy
-                        </span>
-                      </div>
-
-                      <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider block">
-                          Proyección a 30 Días
-                        </span>
-                        <span className="text-2xl font-bold text-indigo-700 mt-1 block">
-                          {perfilLecheroVaca.proyeccionMensual} Litros
-                        </span>
-                        <span className="text-xs text-gray-500 mt-2 block">
-                          Promedio x 30 días
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Tabla de registros de ordeño del mes */}
-                    <div className="border border-gray-200 rounded-lg overflow-hidden">
-                      <div className="bg-gray-50 px-4 py-3 border-b flex justify-between items-center">
-                        <h4 className="text-sm font-bold text-gray-800 flex items-center">
-                          <FiCalendar className="mr-2 text-cyan-600" />
-                          Lecturas de Ordeño en el Mes ({perfilLecheroVaca.registrosMes?.length || 0})
-                        </h4>
-                        <button
-                          onClick={() => abrirModalOrdenio(selectedBovinoId || undefined)}
-                          className="text-xs font-semibold text-cyan-700 hover:text-cyan-900"
-                        >
-                          + Agregar Lectura
-                        </button>
-                      </div>
-
-                      {perfilLecheroVaca.registrosMes && perfilLecheroVaca.registrosMes.length > 0 ? (
-                        <div className="overflow-x-auto">
-                          <table className="min-w-full divide-y divide-gray-200 text-sm">
-                            <thead className="bg-gray-50 text-gray-600 font-semibold text-xs uppercase">
-                              <tr>
-                                <th className="px-4 py-2.5 text-left">Fecha</th>
-                                <th className="px-4 py-2.5 text-left">Litros Recolectados</th>
-                                <th className="px-4 py-2.5 text-left">Descripción / Turno</th>
-                                <th className="px-4 py-2.5 text-left">Observaciones</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100 bg-white">
-                              {perfilLecheroVaca.registrosMes.map((reg: RegistroLechero) => (
-                                <tr key={reg.id} className="hover:bg-cyan-50/50">
-                                  <td className="px-4 py-2.5 font-medium text-gray-900">
-                                    {format(new Date(reg.fecha), 'dd/MM/yyyy')}
-                                  </td>
-                                  <td className="px-4 py-2.5 font-bold text-cyan-800">
-                                    {reg.cantidad} L
-                                  </td>
-                                  <td className="px-4 py-2.5 text-gray-600">
-                                    {reg.descripcion || 'Ordeño diario'}
-                                  </td>
-                                  <td className="px-4 py-2.5 text-gray-500 text-xs">
-                                    {reg.observaciones || '-'}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      ) : (
-                        <div className="p-8 text-center text-gray-500 text-sm">
-                          No hay lecturas de ordeño registradas para esta vaca en el mes actual.
-                          <div className="mt-3">
-                            <Button
-                              onClick={() => abrirModalOrdenio(selectedBovinoId || undefined)}
-                              variant="secondary"
-                              className="text-xs"
-                            >
-                              Registrar primer ordeño
-                            </Button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-12 text-center text-gray-500">
-                    <GiCow className="mx-auto h-12 w-12 text-gray-300 mb-3" />
-                    No hay vacas bovinas registradas en el sistema para control lechero.
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ========================================================================= */}
-          {/* MODAL: REGISTRAR / EDITAR ANIMAL */}
+          {/* MODAL: REGISTRAR / EDITAR LOTE */}
           {/* ========================================================================= */}
           <Modal
             isOpen={modalOpen}
             onClose={handleCloseModal}
-            title={editingAnimal ? 'Editar Animal' : 'Registrar lote de ganado'}
+            title={editingAnimal ? 'Editar lote de ganado' : 'Registrar lote de ganado'}
             size="lg"
           >
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
-                  label={editingAnimal ? 'Identificación' : 'Identificación base'}
+                  label="Código del lote"
                   error={errors.identificacion?.message}
                   {...register('identificacion')}
                   readOnly={!editingAnimal}
@@ -1329,23 +781,21 @@ export default function GanadoPage() {
                   required
                 />
 
-                {!editingAnimal && (
-                  <div>
-                    <Input
-                      label="Cantidad de animales"
-                      type="number"
-                      min="1"
-                      max="1000"
-                      step="1"
-                      error={errors.cantidad?.message}
-                      {...register('cantidad', { valueAsNumber: true })}
-                      required
-                    />
-                    <p className="mt-1 text-xs text-gray-500">
-                      El tipo, la raza, el propósito, la fecha y la salud indicados se aplicarán a todos los animales del grupo.
-                    </p>
-                  </div>
-                )}
+                <div>
+                  <Input
+                    label="Cantidad de animales en el lote"
+                    type="number"
+                    min="1"
+                    max="1000"
+                    step="1"
+                    error={errors.cantidad?.message}
+                    {...register('cantidad', { valueAsNumber: true })}
+                    required
+                  />
+                  <p className="mt-1 text-xs text-gray-500">
+                    Se guarda una sola ficha para el grupo completo; puedes ajustar esta cantidad al editar el lote.
+                  </p>
+                </div>
 
                 <Select
                   label="Lote Ganadero (Obligatorio)"
@@ -1359,7 +809,7 @@ export default function GanadoPage() {
                 />
 
                 <Select
-                  label="Tipo de Animal"
+                  label="Tipo de animales del lote"
                   error={errors.tipo?.message}
                   options={[
                     { value: 'bovino', label: 'Bovino (Ganado Vacuno)' },
@@ -1381,17 +831,14 @@ export default function GanadoPage() {
                       setValue('especie', '');
                       setValue('proposito', 'carne');
                       setValue('raza', RAZAS_POR_PROPOSITO_PORCINO['carne'][0]);
-                      setValue('produccionEstimadaDiaria', 0);
                     } else if (nuevoTipo === 'caprino') {
                       setValue('especie', '');
                       setValue('proposito', 'leche');
                       setValue('raza', RAZAS_POR_PROPOSITO_CAPRINO.leche[0]);
-                      setValue('produccionEstimadaDiaria', 0);
                     } else if (nuevoTipo === 'ovino') {
                       setValue('especie', '');
                       setValue('proposito', 'carne');
                       setValue('raza', RAZAS_POR_PROPOSITO_OVINO.carne[0]);
-                      setValue('produccionEstimadaDiaria', 0);
                     } else if (nuevoTipo === 'avicola' || nuevoTipo === 'oviparo') {
                       const especieInicial = 'gallina';
                       const propositoInicial = 'huevos';
@@ -1401,18 +848,16 @@ export default function GanadoPage() {
                         'raza',
                         RAZAS_POR_ESPECIE_Y_PROPOSITO[especieInicial][propositoInicial]?.[0] || 'Criollo / Mestizo'
                       );
-                      setValue('produccionEstimadaDiaria', 0);
                     } else {
                       setValue('especie', '');
                       setValue('proposito', '');
                       setValue('raza', '');
-                      setValue('produccionEstimadaDiaria', 0);
                     }
                   }}
                   required
                 />
 
-                {/* Campos específicos de Bovinos: Propósito, Raza filtrada y Producción Estimada */}
+                {/* Campos específicos de Bovinos: Propósito y Raza filtrada */}
                 {watchTipo === 'bovino' && (
                   <>
                     <Select
@@ -1450,14 +895,6 @@ export default function GanadoPage() {
                       />
                     </div>
 
-                    <Input
-                      label="Producción diaria estimada por animal (Litros/día)"
-                      type="number"
-                      step="0.1"
-                      placeholder="Ej: 15.5"
-                      error={errors.produccionEstimadaDiaria?.message}
-                      {...register('produccionEstimadaDiaria', { valueAsNumber: true })}
-                    />
                   </>
                 )}
 
@@ -1626,7 +1063,7 @@ export default function GanadoPage() {
                 )}
 
                 <Input
-                  label={editingAnimal ? 'Fecha de nacimiento' : 'Fecha de nacimiento del lote'}
+                  label="Fecha de nacimiento del lote"
                   type="date"
                   error={errors.fechaNacimiento?.message}
                   {...register('fechaNacimiento')}
@@ -1635,7 +1072,7 @@ export default function GanadoPage() {
 
                 {editingAnimal && (
                   <Select
-                    label="Sexo"
+                    label="Sexo del grupo"
                     error={errors.sexo?.message}
                     options={[
                       { value: '', label: 'Sin especificar' },
@@ -1647,7 +1084,7 @@ export default function GanadoPage() {
                 )}
 
                 <Select
-                  label={editingAnimal ? 'Estado de salud' : 'Estado de salud del lote'}
+                  label="Estado de salud del lote"
                   error={errors.estadoSalud?.message}
                   options={[
                     { value: 'sano', label: 'Sano' },
@@ -1660,7 +1097,7 @@ export default function GanadoPage() {
 
                 {editingAnimal && (
                   <Select
-                    label="Estado del animal"
+                    label="Estado del lote"
                     error={errors.estado?.message}
                     options={[
                       { value: 'activo', label: 'Activo' },
@@ -1674,31 +1111,11 @@ export default function GanadoPage() {
                   />
                 )}
 
-                {editingAnimal && (
-                  <>
-                    <Input
-                      label="Peso inicial individual (kg)"
-                      type="number"
-                      step="0.01"
-                      error={errors.pesoInicial?.message}
-                      {...register('pesoInicial', { valueAsNumber: true })}
-                    />
-
-                    <Input
-                      label="Peso actual individual (kg)"
-                      type="number"
-                      step="0.01"
-                      error={errors.pesoActual?.message}
-                      {...register('pesoActual', { valueAsNumber: true })}
-                    />
-                  </>
-                )}
               </div>
 
-              {(editingAnimal || cantidadVisible <= 1) ? (
-                <div>
+              <div>
                   <label htmlFor="foto-animal" className="block text-sm font-medium text-gray-700 mb-1">
-                    Foto del animal
+                    Foto del lote
                   </label>
                   <input
                     id="foto-animal"
@@ -1714,16 +1131,11 @@ export default function GanadoPage() {
                       width={144}
                       height={144}
                       src={photoPreviewUrl || editingPhotoUrl!}
-                      alt="Vista previa de la foto del animal"
+                      alt="Vista previa de la foto del lote"
                       className="mt-3 h-36 w-36 rounded-lg border border-gray-200 object-cover"
                     />
                   )}
-                </div>
-              ) : (
-                <p className="text-xs text-gray-500">
-                  Las fotos son individuales; puedes agregarlas al editar cada animal.
-                </p>
-              )}
+              </div>
 
               {/* Alertas Biológicas Interactivas (Edad vs. Peso) */}
               {editingAnimal && (
@@ -1766,173 +1178,13 @@ export default function GanadoPage() {
                   Cancelar
                 </Button>
                 <Button type="submit" variant="primary">
-                  {editingAnimal ? 'Actualizar Animal' : 'Registrar lote'}
+                  {editingAnimal ? 'Actualizar lote' : 'Registrar lote'}
                 </Button>
               </div>
             </form>
           </Modal>
 
-          <Modal
-            isOpen={detailModalOpen}
-            onClose={handleCloseDetails}
-            title={animalDetail ? `Detalle del animal ${animalDetail.identificacion}` : 'Detalle del animal'}
-            size="lg"
-          >
-            {animalDetail && (
-              <div className="space-y-5">
-                {detailPhotoContent}
-                <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {[
-                    ['Tipo', esTipoAvicola(animalDetail.tipo)
-                      ? 'Avícola'
-                      : animalDetail.tipo === 'ovino'
-                        ? validarPesoEdadOvino({
-                          fechaNacimiento: animalDetail.fechaNacimiento,
-                          sexo: animalDetail.sexo || 'hembra',
-                          peso: null,
-                        }).etapa || 'Ovino'
-                        : animalDetail.tipo],
-                    ...(esTipoAvicola(animalDetail.tipo)
-                      ? [[
-                          'Especie',
-                          ESPECIES_AVICOLAS.find((especie) => especie.value === animalDetail.especie)?.label || 'Sin especificar',
-                        ]]
-                      : []),
-                    ...(esTipoAvicola(animalDetail.tipo) || animalDetail.tipo === 'caprino' || animalDetail.tipo === 'ovino'
-                      ? [['Propósito', animalDetail.proposito || 'Sin especificar']]
-                      : []),
-                    ['Raza', animalDetail.raza || 'Sin especificar'],
-                    ['Sexo', animalDetail.sexo || 'Sin especificar'],
-                    ['Fecha de nacimiento', animalDetail.fechaNacimiento],
-                    ['Peso actual', animalDetail.pesoActual ? `${animalDetail.pesoActual} kg` : 'Sin registrar'],
-                    ['Estado de salud', animalDetail.estadoSalud],
-                    ['Estado', animalDetail.estado],
-                    ['Observaciones', animalDetail.observaciones || 'Sin observaciones'],
-                  ].map(([label, value]) => (
-                    <div key={label}>
-                      <dt className="text-sm font-medium text-gray-500">{label}</dt>
-                      <dd className="mt-1 text-sm text-gray-900">{value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            )}
-          </Modal>
 
-          {/* ========================================================================= */}
-          {/* MODAL: REGISTRAR ORDEÑO DIARIO */}
-          {/* ========================================================================= */}
-          <Modal
-            isOpen={ordenioModalOpen}
-            onClose={() => setOrdenioModalOpen(false)}
-            title="Registrar Ordeño Diario"
-            size="md"
-          >
-            <form onSubmit={handleGuardarOrdenio} className="space-y-4">
-              <div>
-                <label htmlFor="ordenio-bovino" className="block text-sm font-medium text-gray-700 mb-1">
-                  Vaca / Bovino <span className="text-red-500">*</span>
-                </label>
-                <select
-                  id="ordenio-bovino"
-                  value={ordenioBovinoId}
-                  onChange={(e) => setOrdenioBovinoId(Number(e.target.value))}
-                  className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-500"
-                  required
-                >
-                  <option value="">Seleccionar bovino...</option>
-                  {bovinosList.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.identificacion} — {b.raza} ({b.proposito || 'bovino'})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="ordenio-fecha" className="block text-sm font-medium text-gray-700 mb-1">
-                    Fecha del Ordeño <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    id="ordenio-fecha"
-                    type="date"
-                    value={ordenioFecha}
-                    onChange={(e) => setOrdenioFecha(e.target.value)}
-                    className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-500"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="ordenio-cantidad" className="block text-sm font-medium text-gray-700 mb-1">
-                    Litros Recolectados <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    id="ordenio-cantidad"
-                    type="number"
-                    step="0.1"
-                    min="0.1"
-                    placeholder="Ej: 14.5"
-                    value={ordenioCantidad}
-                    onChange={(e) => setOrdenioCantidad(e.target.value)}
-                    className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-500"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="ordenio-sesion" className="block text-sm font-medium text-gray-700 mb-1">
-                  Turno / Sesión
-                </label>
-                <select
-                  id="ordenio-sesion"
-                  value={ordenioSesion}
-                  onChange={(e) =>
-                    setOrdenioSesion(e.target.value as 'mañana' | 'tarde' | 'completa')
-                  }
-                  className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-500"
-                >
-                  <option value="completa">Día Completo</option>
-                  <option value="mañana">Mañana</option>
-                  <option value="tarde">Tarde</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="ordenio-observaciones" className="block text-sm font-medium text-gray-700 mb-1">
-                  Observaciones
-                </label>
-                <textarea
-                  id="ordenio-observaciones"
-                  value={ordenioObservaciones}
-                  onChange={(e) => setOrdenioObservaciones(e.target.value)}
-                  rows={2}
-                  placeholder="Ej: Buen caudal, sin mastitis ni anomalías..."
-                  className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-500"
-                />
-              </div>
-
-              <div className="flex justify-end space-x-3 pt-4 border-t">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setOrdenioModalOpen(false)}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  className="!bg-cyan-600 hover:!bg-cyan-700"
-                  disabled={guardandoOrdenio}
-                >
-                  {guardandoOrdenio ? 'Guardando...' : 'Guardar Ordeño'}
-                </Button>
-              </div>
-            </form>
-          </Modal>
         </div>
       </DashboardLayout>
     </ProtectedRoute>

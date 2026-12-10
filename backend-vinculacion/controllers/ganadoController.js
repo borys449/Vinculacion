@@ -8,15 +8,7 @@ const {
 } = require('../utils/animalPhoto');
 const {
   validarRangosBiologicos,
-  calcularProduccionLechera,
-  calcularEdadEnMeses,
 } = require('../utils/ganaderiaUtils');
-
-const getRangoMesActual = (referencia = new Date()) => {
-  const inicioMes = new Date(referencia.getFullYear(), referencia.getMonth(), 1, 0, 0, 0, 0);
-  const finMes = new Date(referencia.getFullYear(), referencia.getMonth() + 1, 0, 23, 59, 59, 999);
-  return { inicioMes, finMes };
-};
 
 const evaluarBiologiaAnimal = ({ sexo, ...datos }) => {
   const sexos = sexo ? [sexo] : ['macho', 'hembra'];
@@ -100,7 +92,7 @@ exports.obtenerAnimal = async (req, res) => {
     if (!animal) {
       return res.status(404).json({
         success: false,
-        message: 'Animal no encontrado'
+        message: 'Grupo no encontrado'
       });
     }
 
@@ -115,23 +107,8 @@ exports.obtenerAnimal = async (req, res) => {
       peso: pesoEval
     });
 
-    const { inicioMes, finMes } = getRangoMesActual();
-    const registrosMes = await Registro.findAll({
-      where: {
-        ganadoId: animal.id,
-        tipo: 'leche',
-        fecha: {
-          [Op.between]: [inicioMes, finMes]
-        }
-      },
-      order: [['fecha', 'DESC']]
-    });
-
-    const produccionLechera = calcularProduccionLechera(animal, registrosMes);
-
     const data = animal.toJSON();
     data.evaluacionBiologica = evaluacionBiologica;
-    data.produccionLechera = produccionLechera;
 
     res.status(200).json({
       success: true,
@@ -166,20 +143,6 @@ exports.crearAnimal = async (req, res) => {
         message: 'Sexo inválido'
       });
     }
-    const sexos = Array(cantidad).fill(sexo);
-
-    const identificacionBase = String(req.body.identificacion || '').trim();
-    const identificaciones = cantidad === 1
-      ? [identificacionBase]
-      : Array.from({ length: cantidad }, (_, index) =>
-        `${identificacionBase}-${String(index + 1).padStart(3, '0')}`
-      );
-    if (identificaciones.some((identificacion) => identificacion.length > 255)) {
-      return res.status(400).json({
-        success: false,
-        message: 'La identificación base es demasiado larga para generar las identificaciones del lote'
-      });
-    }
 
     const evalBiologica = evaluarBiologiaAnimal({
       tipo,
@@ -198,11 +161,11 @@ exports.crearAnimal = async (req, res) => {
       });
     }
 
-    // Regla de negocio estricta: Animal amarrado obligatoriamente a un lote ganadero existente
+    // Cada grupo debe estar asociado a un lote ganadero existente.
     if (!req.body.loteId) {
       return res.status(400).json({
         success: false,
-        message: 'Orden estricto: Debe asociar obligatoriamente el animal a un lote ganadero existente.'
+        message: 'Debe asociar el grupo a un lote ganadero existente.'
       });
     }
 
@@ -222,61 +185,56 @@ exports.crearAnimal = async (req, res) => {
     }
 
     transaction = await sequelize.transaction();
-    const identificacionesExistentes = await Ganado.findAll({
-      where: { identificacion: { [Op.in]: identificaciones } },
+    const identificacion = String(req.body.identificacion || '').trim();
+    const grupoExistente = await Ganado.findOne({
+      where: { identificacion },
       attributes: ['identificacion'],
       transaction
     });
-    if (identificacionesExistentes.length > 0) {
+    if (grupoExistente) {
       await transaction.rollback();
       return res.status(400).json({
         success: false,
-        message: `Ya existe un animal con la identificación ${identificacionesExistentes[0].identificacion}`
+        message: `Ya existe un grupo con la identificación ${grupoExistente.identificacion}`
       });
     }
 
-    const datosAnimal = { ...req.body };
-    delete datosAnimal.cantidad;
-    datosAnimal.pesoInicial = null;
-    datosAnimal.pesoActual = null;
-    const animales = [];
-    for (const [index, identificacion] of identificaciones.entries()) {
-      const fotoGuardada = req.file ? await saveAnimalPhoto(req.file) : null;
-      if (fotoGuardada) fotosGuardadas.push(fotoGuardada);
+    const fotoGuardada = req.file ? await saveAnimalPhoto(req.file) : null;
+    if (fotoGuardada) fotosGuardadas.push(fotoGuardada);
 
-      const animal = await Ganado.create({
-        ...datosAnimal,
-        identificacion,
-        sexo: sexos[index],
-        ...(fotoGuardada ? { foto: fotoGuardada } : {}),
-        fincaId: req.usuario ? req.usuario.fincaId : lote.fincaId,
-        loteId: lote.id,
-        responsableId: req.usuario.id
-      }, { transaction });
-      animales.push(animal);
+    const grupo = await Ganado.create({
+      ...req.body,
+      identificacion,
+      cantidad,
+      sexo,
+      pesoInicial: null,
+      pesoActual: null,
+      ...(fotoGuardada ? { foto: fotoGuardada } : {}),
+      fincaId: req.usuario ? req.usuario.fincaId : lote.fincaId,
+      loteId: lote.id,
+      responsableId: req.usuario.id
+    }, { transaction });
 
-      await Registro.create({
-        tipo: 'ganado',
-        categoria: 'Creación de Animal',
-        descripcion: `Se registró el animal ${animal.identificacion} (${animal.tipo} - ${animal.raza}) en el lote ${lote.nombre}`,
-        fecha: new Date(),
-        ganadoId: animal.id,
-        fincaId: req.usuario ? req.usuario.fincaId : null,
-        loteId: lote.id,
-        registradoPorId: req.usuario.id
-      }, { transaction });
-    }
+    await Registro.create({
+      tipo: 'ganado',
+      categoria: 'Creación de lote ganadero',
+      descripcion: `Se registró un grupo de ${cantidad} ${tipo} (${grupo.raza || 'sin raza'}) en el lote ${lote.nombre}`,
+      fecha: new Date(),
+      ganadoId: grupo.id,
+      fincaId: req.usuario ? req.usuario.fincaId : null,
+      loteId: lote.id,
+      registradoPorId: req.usuario.id
+    }, { transaction });
 
     await transaction.commit();
     transactionCommitted = true;
 
     res.status(201).json({
       success: true,
-      message: cantidad === 1 ? 'Animal registrado exitosamente' : `${cantidad} animales registrados exitosamente`,
+      message: `Grupo de ${cantidad} ${tipo} registrado exitosamente`,
       advertenciasBiologicas: evalBiologica.advertencias,
-      cantidadRegistrada: animales.length,
-      animales: animales.map((animal) => animal.toJSON()),
-      data: animales[0]
+      cantidadRegistrada: cantidad,
+      data: grupo.toJSON()
     });
   } catch (error) {
     if (transaction && !transaction.finished) {
@@ -305,7 +263,7 @@ exports.actualizarAnimal = async (req, res) => {
     const animal = await Ganado.findOne({ where: dondeAnimal });
 
     if (!animal) {
-      return res.status(404).json({ success: false, message: 'Animal no encontrado' });
+      return res.status(404).json({ success: false, message: 'Grupo no encontrado' });
     }
 
     if (req.body.loteId && req.body.loteId !== animal.loteId) {
@@ -339,14 +297,14 @@ exports.actualizarAnimal = async (req, res) => {
       req.body.estadoSalud = saludMapeo[normalizado] || 'sano';
     }
 
-    // Detección dinámica general de cambios en animales
+    // Registrar los cambios realizados en el grupo.
     let cambiosRealizados = [];
-    const camposPermitidos = [
-      'identificacion', 'tipo', 'raza', 'genero', 'fechaNacimiento', 
-      'pesoInicial', 'pesoActual', 'proposito', 'estado', 'estadoSalud', 'observaciones'
+    const camposActualizables = [
+      'identificacion', 'cantidad', 'tipo', 'especie', 'raza', 'fechaNacimiento',
+      'sexo', 'proposito', 'estado', 'estadoSalud', 'observaciones', 'activo', 'loteId'
     ];
 
-    camposPermitidos.forEach(campo => {
+    camposActualizables.forEach(campo => {
       if (req.body[campo] !== undefined && req.body[campo] !== null) {
         const valorAntiguo = animal[campo] !== null ? String(animal[campo]) : '';
         const valorNuevo = String(req.body[campo]);
@@ -357,22 +315,10 @@ exports.actualizarAnimal = async (req, res) => {
       }
     });
 
-    let datosActualizar = { ...req.body };
-    delete datosActualizar.foto;
-
-    if (req.body.estado) {
-      datosActualizar.estado = req.body.estado;
-    }
-
-    if (req.body.pesoActual && animal.pesoInicial) {
-      const pesoActualNum = Number.parseFloat(req.body.pesoActual);
-      const pesoInicialNum = Number.parseFloat(animal.pesoInicial);
-
-      if (pesoActualNum < pesoInicialNum * 0.9) {
-        datosActualizar.estadoSalud = 'enfermo';
-        datosActualizar.observaciones = `[ALERTA AUTOMÁTICA DEL BACKEND]: El animal ha bajado drásticamente de peso. Estado de salud degradado a enfermo. ` + (req.body.observaciones || '');
-      }
-    }
+    const datosActualizar = camposActualizables.reduce((datos, campo) => {
+      if (req.body[campo] !== undefined) datos[campo] = req.body[campo];
+      return datos;
+    }, {});
 
     const fotoAnterior = animal.foto;
     const tipoAnimal = req.body.tipo || animal.tipo;
@@ -386,21 +332,36 @@ exports.actualizarAnimal = async (req, res) => {
     }
 
     const sexoAnimal = req.body.sexo !== undefined ? req.body.sexo : animal.sexo;
-    const evalBiologica = evaluarBiologiaAnimal({
-      tipo: tipoAnimal,
-      especie: req.body.especie || animal.especie,
-      sexo: sexoAnimal,
-      proposito: req.body.proposito || animal.proposito,
-      raza: req.body.raza || animal.raza,
-      fechaNacimiento,
-      peso: pesoParaValidar
+    const camposBiologicos = ['tipo', 'especie', 'sexo', 'proposito', 'raza', 'fechaNacimiento'];
+    const hayCambiosBiologicos = camposBiologicos.some((campo) => {
+      if (req.body[campo] === undefined) return false;
+      if (campo === 'fechaNacimiento') {
+        const fechaSolicitada = new Date(req.body[campo]).toISOString().slice(0, 10);
+        const fechaActual = new Date(animal[campo]).toISOString().slice(0, 10);
+        return fechaSolicitada !== fechaActual;
+      }
+      return String(req.body[campo] || '') !== String(animal[campo] || '');
     });
 
-    if (evalBiologica.errorCritico) {
-      return res.status(400).json({
-        success: false,
-        message: evalBiologica.advertencias.join(', ')
+    let advertenciasBiologicas = [];
+    if (hayCambiosBiologicos) {
+      const evalBiologica = evaluarBiologiaAnimal({
+        tipo: tipoAnimal,
+        especie: req.body.especie || animal.especie,
+        sexo: sexoAnimal,
+        proposito: req.body.proposito || animal.proposito,
+        raza: req.body.raza || animal.raza,
+        fechaNacimiento,
+        peso: pesoParaValidar
       });
+
+      if (evalBiologica.errorCritico) {
+        return res.status(400).json({
+          success: false,
+          message: evalBiologica.advertencias.join(', ')
+        });
+      }
+      advertenciasBiologicas = evalBiologica.advertencias;
     }
 
     if (req.file) {
@@ -415,14 +376,14 @@ exports.actualizarAnimal = async (req, res) => {
       await deleteAnimalPhoto(fotoAnterior);
     }
 
-    const detalleCambio = cambiosRealizados.length > 0 
-      ? `Actualizó: ${cambiosRealizados.join(', ')}` 
-      : 'Se actualizó información general del animal';
+    const detalleCambio = cambiosRealizados.length > 0
+      ? `Actualizó: ${cambiosRealizados.join(', ')}`
+      : 'Se actualizó información general del grupo';
 
     await Registro.create({
       tipo: 'ganado',
       categoria: 'Actualización',
-      descripcion: `Animal ${animal.identificacion}: ${detalleCambio}`,
+      descripcion: `Grupo ${animal.identificacion}: ${detalleCambio}`,
       fecha: new Date(),
       ganadoId: animal.id,
       registradoPorId: req.usuario.id
@@ -430,8 +391,8 @@ exports.actualizarAnimal = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: 'Datos del animal actualizados exitosamente',
-      advertenciasBiologicas: evalBiologica.advertencias,
+      message: 'Datos del grupo actualizados exitosamente',
+      advertenciasBiologicas,
       data: animal
     });
   } catch (error) {
@@ -475,7 +436,7 @@ exports.eliminarAnimal = async (req, res) => {
     if (!animal) {
       return res.status(404).json({
         success: false,
-        message: 'Animal no encontrado'
+        message: 'Grupo no encontrado'
       });
     }
 
@@ -490,7 +451,7 @@ exports.eliminarAnimal = async (req, res) => {
     await Registro.create({
       tipo: 'ganado',
       categoria: 'Eliminación',
-      descripcion: `Se eliminó el registro del animal ${ident}`,
+      descripcion: `Se eliminó el grupo ${ident}`,
       fecha: new Date(),
       fincaId: fincaId,
       registradoPorId: req.usuario.id
@@ -498,193 +459,8 @@ exports.eliminarAnimal = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: 'Animal eliminado exitosamente',
+      message: 'Grupo eliminado exitosamente',
       data: {}
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: error.message
-    });
-  }
-};
-
-exports.obtenerControlLechero = async (req, res) => {
-  try {
-    const animal = await Ganado.findByPk(req.params.id, {
-      include: [{
-        model: Usuario,
-        as: 'responsable',
-        attributes: ['id', 'nombre', 'email']
-      }]
-    });
-
-    if (!animal) {
-      return res.status(404).json({
-        success: false,
-        message: 'Animal no encontrado'
-      });
-    }
-
-    const { inicioMes, finMes } = getRangoMesActual();
-
-    const registrosMes = await Registro.findAll({
-      where: {
-        ganadoId: animal.id,
-        tipo: 'leche',
-        fecha: {
-          [Op.between]: [inicioMes, finMes]
-        }
-      },
-      order: [['fecha', 'DESC']]
-    });
-
-    const metricas = calcularProduccionLechera(animal, registrosMes);
-
-    res.status(200).json({
-      success: true,
-      data: {
-        ...metricas,
-        registrosMes
-      }
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: error.message
-    });
-  }
-};
-
-exports.obtenerResumenControlLechero = async (req, res) => {
-  try {
-    const { inicioMes, finMes } = getRangoMesActual();
-
-    const bovinos = await Ganado.findAll({
-      where: {
-        tipo: 'bovino',
-        estado: { [Op.ne]: 'fallecido' }
-      },
-      order: [['identificacion', 'ASC']]
-    });
-
-    const registrosLecheMes = await Registro.findAll({
-      where: {
-        tipo: 'leche',
-        fecha: {
-          [Op.between]: [inicioMes, finMes]
-        }
-      },
-      include: [{
-        model: Ganado,
-        as: 'ganado',
-        attributes: ['id', 'identificacion', 'raza', 'proposito']
-      }],
-      order: [['fecha', 'DESC']]
-    });
-
-    const registrosPorAnimal = {};
-    for (const reg of registrosLecheMes) {
-      if (reg.ganadoId) {
-        if (!registrosPorAnimal[reg.ganadoId]) {
-          registrosPorAnimal[reg.ganadoId] = [];
-        }
-        registrosPorAnimal[reg.ganadoId].push(reg);
-      }
-    }
-
-    let produccionTotalHoy = 0;
-    let totalAcumuladoMes = 0;
-    let sumaPromediosDiarios = 0;
-    const statsPorAnimal = [];
-
-    for (const animal of bovinos) {
-      const regAnimal = registrosPorAnimal[animal.id] || [];
-      const stats = calcularProduccionLechera(animal, regAnimal);
-      produccionTotalHoy += stats.produccionHoy;
-      totalAcumuladoMes += stats.totalMensualReal;
-      sumaPromediosDiarios += stats.promedioDiarioCalculado;
-      statsPorAnimal.push(stats);
-    }
-
-    const promedioDiarioHato = bovinos.length > 0 
-      ? Number.parseFloat((sumaPromediosDiarios / bovinos.length).toFixed(2))
-      : 0;
-
-    res.status(200).json({
-      success: true,
-      data: {
-        produccionHoy: Number.parseFloat(produccionTotalHoy.toFixed(2)),
-        promedioDiario: promedioDiarioHato,
-        totalMes: Number.parseFloat(totalAcumuladoMes.toFixed(2)),
-        totalBovinos: bovinos.length,
-        bovinosConRegistros: Object.keys(registrosPorAnimal).length,
-        ultimosRegistros: registrosLecheMes.slice(0, 15),
-        detallesPorAnimal: statsPorAnimal
-      }
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: error.message
-    });
-  }
-};
-
-exports.registrarOrdenio = async (req, res) => {
-  try {
-    const animal = await Ganado.findByPk(req.params.id);
-
-    if (!animal) {
-      return res.status(404).json({
-        success: false,
-        message: 'Animal no encontrado'
-      });
-    }
-
-    const { cantidad, fecha, observaciones, sesion } = req.body;
-
-    const litros = Number.parseFloat(cantidad);
-    if (Number.isNaN(litros) || litros <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'La cantidad de leche en litros debe ser un número mayor a cero'
-      });
-    }
-
-    const fechaRegistro = fecha ? new Date(fecha) : new Date();
-    const turnoTexto = sesion ? ` (Turno: ${sesion})` : '';
-
-    const nuevoRegistro = await Registro.create({
-      tipo: 'leche',
-      categoria: 'Ordeño Diario',
-      descripcion: `Ordeño diario registrado para ${animal.identificacion}${turnoTexto}: ${litros} litros`,
-      fecha: fechaRegistro,
-      cantidad: litros,
-      unidad: 'litros',
-      observaciones: observaciones || '',
-      ganadoId: animal.id,
-      registradoPorId: req.usuario.id
-    });
-
-    const { inicioMes, finMes } = getRangoMesActual(fechaRegistro);
-    const registrosMes = await Registro.findAll({
-      where: {
-        ganadoId: animal.id,
-        tipo: 'leche',
-        fecha: {
-          [Op.between]: [inicioMes, finMes]
-        }
-      }
-    });
-
-    const estadisticasActualizadas = calcularProduccionLechera(animal, registrosMes, fechaRegistro);
-
-    res.status(201).json({
-      success: true,
-      message: 'Ordeño registrado exitosamente',
-      data: nuevoRegistro,
-      estadisticas: estadisticasActualizadas
     });
   } catch (error) {
     res.status(400).json({

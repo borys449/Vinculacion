@@ -1,5 +1,5 @@
 /**
- * Utilidades para Lógica de Negocio de Ganadería y Control Lechero
+ * Utilidades para lógica de negocio de ganadería.
  */
 const { validarRangosAvicola } = require('./avicolasUtils');
 const { validarPesoEdadCaprino } = require('./caprinosUtils');
@@ -227,75 +227,7 @@ function validarRangosBiologicos({ tipo, especie, sexo, proposito, raza, fechaNa
   return { edadMeses, advertencias };
 }
 
-/**
- * Lógica Híbrida de Producción Lechera (Estimada vs. Real)
- * @param {Object} animal 
- * @param {Array} registrosMes - Array de registros de tipo 'leche' del mes actual
- * @param {Date} fechaHoy 
- * @returns {Object} Estadísticas lecheras calculadas
- */
-function calcularProduccionLechera(animal, registrosMes = [], fechaHoy = new Date()) {
-  const produccionEstimadaDiaria = Number.parseFloat(animal.produccionEstimadaDiaria || 0);
-  const produccionMensualEstimada = Number.parseFloat((produccionEstimadaDiaria * 30).toFixed(2));
-
-  // Obtener fecha de hoy en formato YYYY-MM-DD
-  const hoyStr = fechaHoy.toISOString().split('T')[0];
-
-  // Identificar días únicos con registros en el mes
-  const diasConRegistroSet = new Set();
-  let sumaLitrosMesActual = 0;
-  let produccionHoy = 0;
-
-  for (const reg of registrosMes) {
-    const litros = Number.parseFloat(reg.cantidad || 0);
-    const regFechaStr = (reg.fecha instanceof Date ? reg.fecha.toISOString() : String(reg.fecha)).split('T')[0];
-    
-    diasConRegistroSet.add(regFechaStr);
-    sumaLitrosMesActual += litros;
-
-    if (regFechaStr === hoyStr) {
-      produccionHoy += litros;
-    }
-  }
-
-  const diasConRegistro = diasConRegistroSet.size;
-  const tieneRegistros = diasConRegistro > 0;
-
-  let promedioDiarioReal = 0;
-  let totalMensualReal = 0;
-  let promedioDiarioCalculado = produccionEstimadaDiaria;
-  let totalMensualCalculado = produccionMensualEstimada;
-  let esEstimado = true;
-
-  if (tieneRegistros) {
-    promedioDiarioReal = Number.parseFloat((sumaLitrosMesActual / diasConRegistro).toFixed(2));
-    totalMensualReal = Number.parseFloat(sumaLitrosMesActual.toFixed(2));
-    promedioDiarioCalculado = promedioDiarioReal;
-    totalMensualCalculado = totalMensualReal;
-    esEstimado = false;
-  }
-
-  return {
-    ganadoId: animal.id,
-    identificacion: animal.identificacion,
-    raza: animal.raza,
-    proposito: animal.proposito,
-    produccionEstimadaDiaria,
-    produccionMensualEstimada,
-    tieneRegistros,
-    esEstimado,
-    diasConRegistro,
-    produccionHoy: Number.parseFloat(produccionHoy.toFixed(2)),
-    promedioDiarioReal,
-    totalMensualReal,
-    promedioDiarioCalculado,
-    totalMensualCalculado,
-    proyeccionMensual: Number.parseFloat((promedioDiarioCalculado * 30).toFixed(2)),
-  };
-}
-
 module.exports = {
   calcularEdadEnMeses,
   validarRangosBiologicos,
-  calcularProduccionLechera,
 };

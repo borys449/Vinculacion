@@ -231,7 +231,7 @@ exports.validateGanadoCreate = [
   body('cantidad')
     .optional()
     .isInt({ min: 1, max: 1000 })
-    .withMessage('La cantidad debe ser un número entero entre 1 y 1000'),
+    .withMessage('La cantidad del lote debe ser un número entero entre 1 y 1000'),
 ];
 
 // Validador exclusivo para ACTUALIZAR (identificacion opcional)
@@ -240,6 +240,10 @@ exports.validateGanadoUpdate = [
     .optional({ checkFalsy: true })
     .isLength({ max: 255 })
     .withMessage('La identificación no puede exceder los 255 caracteres'),
+  body('cantidad')
+    .optional()
+    .isInt({ min: 1, max: 1000 })
+    .withMessage('La cantidad del lote debe ser un número entero entre 1 y 1000'),
 ];
 
 // Campos comunes a crear y actualizar
