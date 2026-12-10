@@ -5,8 +5,9 @@ export interface Cultivo {
   nombre: string;
   tipo: 'vegetal' | 'frutal' | 'cereal' | 'hortaliza' | 'leguminosa' | 'otro';
   area: number;
-  unidad: 'metros' | 'hectareas';
+  unidad: 'metros' | 'hectareas' | 'kilometros';
   ubicacion: string;
+  loteId?: number;
   fechaSiembra: string;
   fechaCosechaEstimada?: string | null;
   estado: 'siembra' | 'crecimiento' | 'floracion' | 'cosecha' | 'completado';

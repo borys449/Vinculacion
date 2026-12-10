@@ -1,7 +1,9 @@
 /**
- * Utilidades para Lógica de Negocio de Ganadería y Control Lechero
+ * Utilidades para lógica de negocio de ganadería.
  */
-const { validarRangosOviparo } = require('./oviparosUtils');
+const { validarRangosAvicola } = require('./avicolasUtils');
+const { validarPesoEdadCaprino } = require('./caprinosUtils');
+const { validarPesoEdadOvino } = require('./ovinosUtils');
 
 /**
  * Calcula la edad en meses a partir de la fecha de nacimiento
@@ -44,7 +46,7 @@ function validarRangosBiologicos({ tipo, especie, sexo, proposito, raza, fechaNa
   const advertencias = [];
   const tipoNormalizado = tipo ? tipo.toLowerCase().trim() : '';
 
-  if (tipoNormalizado === 'oviparo') {
+  if (tipoNormalizado === 'oviparo' || tipoNormalizado === 'avicola') {
     const pesoNum = peso === undefined || peso === null || Number.isNaN(Number.parseFloat(peso))
       ? undefined
       : Number.parseFloat(peso);
@@ -53,12 +55,47 @@ function validarRangosBiologicos({ tipo, especie, sexo, proposito, raza, fechaNa
       return { edadMeses: null, advertencias, errorCritico: true };
     }
 
-    return validarRangosOviparo({
+    return validarRangosAvicola({
       especie,
       sexo,
       proposito,
       raza,
       edadMeses: calcularEdadEnMeses(fechaNacimiento),
+      pesoNum,
+    });
+  }
+
+  if (tipoNormalizado === 'caprino') {
+    const pesoNum = peso === undefined || peso === null || Number.isNaN(Number.parseFloat(peso))
+      ? undefined
+      : Number.parseFloat(peso);
+    if (pesoNum !== undefined && pesoNum < 0) {
+      advertencias.push('El peso no puede ser negativo.');
+      return { edadMeses: null, advertencias, errorCritico: true };
+    }
+
+    return validarPesoEdadCaprino({
+      edadMeses: calcularEdadEnMeses(fechaNacimiento),
+      sexo,
+      proposito,
+      pesoNum,
+    });
+  }
+
+  if (tipoNormalizado === 'ovino') {
+    const pesoNum = peso === undefined || peso === null || Number.isNaN(Number.parseFloat(peso))
+      ? undefined
+      : Number.parseFloat(peso);
+    if (pesoNum !== undefined && pesoNum < 0) {
+      advertencias.push('El peso no puede ser negativo.');
+      return { edadMeses: null, advertencias, errorCritico: true };
+    }
+
+    return validarPesoEdadOvino({
+      edadMeses: calcularEdadEnMeses(fechaNacimiento),
+      sexo,
+      proposito,
+      raza,
       pesoNum,
     });
   }
@@ -190,75 +227,7 @@ function validarRangosBiologicos({ tipo, especie, sexo, proposito, raza, fechaNa
   return { edadMeses, advertencias };
 }
 
-/**
- * Lógica Híbrida de Producción Lechera (Estimada vs. Real)
- * @param {Object} animal 
- * @param {Array} registrosMes - Array de registros de tipo 'leche' del mes actual
- * @param {Date} fechaHoy 
- * @returns {Object} Estadísticas lecheras calculadas
- */
-function calcularProduccionLechera(animal, registrosMes = [], fechaHoy = new Date()) {
-  const produccionEstimadaDiaria = Number.parseFloat(animal.produccionEstimadaDiaria || 0);
-  const produccionMensualEstimada = Number.parseFloat((produccionEstimadaDiaria * 30).toFixed(2));
-
-  // Obtener fecha de hoy en formato YYYY-MM-DD
-  const hoyStr = fechaHoy.toISOString().split('T')[0];
-
-  // Identificar días únicos con registros en el mes
-  const diasConRegistroSet = new Set();
-  let sumaLitrosMesActual = 0;
-  let produccionHoy = 0;
-
-  for (const reg of registrosMes) {
-    const litros = Number.parseFloat(reg.cantidad || 0);
-    const regFechaStr = (reg.fecha instanceof Date ? reg.fecha.toISOString() : String(reg.fecha)).split('T')[0];
-    
-    diasConRegistroSet.add(regFechaStr);
-    sumaLitrosMesActual += litros;
-
-    if (regFechaStr === hoyStr) {
-      produccionHoy += litros;
-    }
-  }
-
-  const diasConRegistro = diasConRegistroSet.size;
-  const tieneRegistros = diasConRegistro > 0;
-
-  let promedioDiarioReal = 0;
-  let totalMensualReal = 0;
-  let promedioDiarioCalculado = produccionEstimadaDiaria;
-  let totalMensualCalculado = produccionMensualEstimada;
-  let esEstimado = true;
-
-  if (tieneRegistros) {
-    promedioDiarioReal = Number.parseFloat((sumaLitrosMesActual / diasConRegistro).toFixed(2));
-    totalMensualReal = Number.parseFloat(sumaLitrosMesActual.toFixed(2));
-    promedioDiarioCalculado = promedioDiarioReal;
-    totalMensualCalculado = totalMensualReal;
-    esEstimado = false;
-  }
-
-  return {
-    ganadoId: animal.id,
-    identificacion: animal.identificacion,
-    raza: animal.raza,
-    proposito: animal.proposito,
-    produccionEstimadaDiaria,
-    produccionMensualEstimada,
-    tieneRegistros,
-    esEstimado,
-    diasConRegistro,
-    produccionHoy: Number.parseFloat(produccionHoy.toFixed(2)),
-    promedioDiarioReal,
-    totalMensualReal,
-    promedioDiarioCalculado,
-    totalMensualCalculado,
-    proyeccionMensual: Number.parseFloat((promedioDiarioCalculado * 30).toFixed(2)),
-  };
-}
-
 module.exports = {
   calcularEdadEnMeses,
   validarRangosBiologicos,
-  calcularProduccionLechera,
 };

@@ -2,7 +2,6 @@ const ganadoRouter = require('../routes/ganado');
 const {
   calcularEdadEnMeses,
   validarRangosBiologicos,
-  calcularProduccionLechera,
 } = require('../utils/ganaderiaUtils');
 
 describe('Módulo de Ganadería (Bovinos y Porcinos) - Pruebas Unitarias', () => {
@@ -277,54 +276,4 @@ describe('Módulo de Ganadería (Bovinos y Porcinos) - Pruebas Unitarias', () =>
     });
   });
 
-  describe('Lógica Híbrida de Producción Lechera (Estimada vs. Real)', () => {
-    test('1. Sin registros previos: usa produccionEstimadaDiaria y proyección a 30 días', () => {
-      const animal = {
-        id: 1,
-        identificacion: 'VACA-001',
-        raza: 'Holstein Friesian',
-        proposito: 'leche',
-        produccionEstimadaDiaria: 18.5,
-      };
-
-      const resultado = calcularProduccionLechera(animal, []);
-
-      expect(resultado.tieneRegistros).toBe(false);
-      expect(resultado.esEstimado).toBe(true);
-      expect(resultado.promedioDiarioCalculado).toBe(18.5);
-      expect(resultado.produccionMensualEstimada).toBe(555.0); // 18.5 * 30
-      expect(resultado.totalMensualReal).toBe(0);
-      expect(resultado.diasConRegistro).toBe(0);
-    });
-
-    test('2. Con registros previos: calcula Promedio Diario Real y Total Mensual Real', () => {
-      const animal = {
-        id: 2,
-        identificacion: 'VACA-002',
-        raza: 'Girolando',
-        proposito: 'leche',
-        produccionEstimadaDiaria: 12.0,
-      };
-
-      // Registros en 3 días distintos: 20L día 1, 22L día 2 (2 ordeños de 11L), 18L día 3
-      const fechaHoy = new Date('2026-09-20T10:00:00Z');
-      const registros = [
-        { fecha: '2026-09-18T06:00:00Z', cantidad: 20 },
-        { fecha: '2026-09-19T06:00:00Z', cantidad: 11 },
-        { fecha: '2026-09-19T16:00:00Z', cantidad: 11 }, // Mismo día
-        { fecha: '2026-09-20T06:00:00Z', cantidad: 18 }, // Hoy
-      ];
-
-      const resultado = calcularProduccionLechera(animal, registros, fechaHoy);
-
-      expect(resultado.tieneRegistros).toBe(true);
-      expect(resultado.esEstimado).toBe(false);
-      expect(resultado.diasConRegistro).toBe(3); // 18, 19, 20
-      expect(resultado.totalMensualReal).toBe(60); // 20 + 11 + 11 + 18
-      expect(resultado.promedioDiarioReal).toBe(20); // 60 / 3
-      expect(resultado.promedioDiarioCalculado).toBe(20);
-      expect(resultado.produccionHoy).toBe(18);
-      expect(resultado.proyeccionMensual).toBe(600); // 20 * 30
-    });
-  });
 });
