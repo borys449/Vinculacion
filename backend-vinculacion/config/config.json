@@ -4,6 +4,7 @@
     "password": "tu_contraseña_postgres",
     "database": "finca_lodana",
     "host": "127.0.0.1",
+    "port": 55432,
     "dialect": "postgres"
   },
   "test": {

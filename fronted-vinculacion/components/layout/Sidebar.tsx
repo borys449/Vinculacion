@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { FiHome, FiUsers, FiFileText, FiX, FiSettings, FiMapPin } from 'react-icons/fi';
+import { FiHome, FiUsers, FiFileText, FiX, FiSettings, FiMapPin, FiDollarSign } from 'react-icons/fi';
 import { GiCorn, GiCow } from 'react-icons/gi';
 
 interface SidebarProps {
@@ -40,6 +40,7 @@ export default function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
       show: true,
     },
     { name: 'Registros', href: '/registros', icon: FiFileText, show: true },
+    { name: 'Contabilidad', href: '/contabilidad', icon: FiDollarSign, show: true },
     { name: 'Usuarios', href: '/usuarios', icon: FiUsers, show: isAdmin },
     { name: 'Configuración', href: '/settings', icon: FiSettings, show: true },
   ].filter((item) => item.show);
