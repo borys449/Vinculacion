@@ -42,15 +42,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         try {
           setUser(JSON.parse(savedUser));
           const response = await authService.getMe();
-          if (response.success) {
+          if (response?.success && response.data) {
             setUser(response.data);
             localStorage.setItem('user', JSON.stringify(response.data));
           }
-        } catch (error) {
-          console.error('Error verificando autenticación:', error);
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
-          setUser(null);
+        } catch (error: any) {
+          const status = error?.response?.status;
+          if (status === 401) {
+            localStorage.removeItem('token');
+            localStorage.removeItem('user');
+            setUser(null);
+          } else {
+            console.warn('No se pudo revalidar sesión en background:', error);
+          }
         }
       }
       setLoading(false);
@@ -68,7 +72,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
         localStorage.setItem('user', JSON.stringify(response.data));
         setUser(response.data);
-        router.push('/fincas');
+        router.replace('/fincas');
       }
     } catch (error: any) {
       throw new Error(
@@ -86,7 +90,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
         localStorage.setItem('user', JSON.stringify(response.data));
         setUser(response.data);
-        router.push('/fincas');
+        router.replace('/fincas');
       }
     } catch (error: any) {
       throw new Error(
@@ -99,8 +103,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     authService.logout();
     clearFincaActivaId();
     localStorage.removeItem('token');
+    localStorage.removeItem('user');
     setUser(null);
-    router.push('/login');
+    router.replace('/login');
   };
 
   const value = {

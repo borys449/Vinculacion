@@ -14,7 +14,6 @@ import {
   Finca,
   ModoEquipoFinca,
 } from '@/services/finca.service';
-import { usuarioService } from '@/services/usuario.service';
 import { setFincaActivaId } from '@/utils/fincaActiva';
 import {
   FiPlus,
@@ -33,14 +32,6 @@ import {
 } from 'react-icons/fi';
 import { GiCorn } from 'react-icons/gi';
 
-interface TrabajadorDisponible {
-  id: number;
-  nombre: string;
-  email: string;
-  area?: string;
-  tipo?: string;
-}
-
 export default function TableroFincasPage() {
   const router = useRouter();
   const { user, logout, isAdmin } = useAuth();
@@ -49,26 +40,18 @@ export default function TableroFincasPage() {
   const [fincas, setFincas] = useState<Finca[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Trabajadores cargados solo cuando se abre el modal de crear finca y se elige "con_trabajadores"
-  const [trabajadoresDisponibles, setTrabajadoresDisponibles] = useState<TrabajadorDisponible[]>([]);
-  const [cargandoTrabajadores, setCargandoTrabajadores] = useState(false);
-
-  // Modal Crear Nueva Finca (Paso 1: Datos básicos rápidos -> Paso 2: Área en mapa)
+  // Modal Crear Nueva Finca (por defecto modo 'solo', sin lista de usuarios preexistentes)
   const [showCrearModal, setShowCrearModal] = useState(false);
   const [creandoFinca, setCreandoFinca] = useState(false);
   const [formCrear, setFormCrear] = useState<{
     nombre: string;
     ubicacion: string;
     descripcion: string;
-    modoEquipo: ModoEquipoFinca;
-    trabajadoresIds: number[];
     irAlMapaTrasCrear: boolean;
   }>({
     nombre: '',
     ubicacion: '',
     descripcion: '',
-    modoEquipo: 'solo',
-    trabajadoresIds: [],
     irAlMapaTrasCrear: true,
   });
 
@@ -108,61 +91,19 @@ export default function TableroFincasPage() {
     }
   }, [user]);
 
-  const cargarTrabajadoresSiNecesario = async () => {
-    if (!isAdmin || trabajadoresDisponibles.length > 0) return;
-    try {
-      setCargandoTrabajadores(true);
-      const res = await usuarioService.getAll();
-      if (res?.success && Array.isArray(res.data)) {
-        const soloTrabajadores = res.data.filter(
-          (u: any) => u.id !== user?.id && u.tipo === 'trabajador' && u.activo !== false
-        );
-        setTrabajadoresDisponibles(soloTrabajadores);
-      }
-    } catch (error) {
-      console.error('Error cargando trabajadores:', error);
-    } finally {
-      setCargandoTrabajadores(false);
-    }
-  };
-
   const abrirModalCrear = () => {
     setFormCrear({
       nombre: '',
       ubicacion: '',
       descripcion: '',
-      modoEquipo: 'solo',
-      trabajadoresIds: [],
       irAlMapaTrasCrear: true,
     });
     setShowCrearModal(true);
   };
 
-  const handleModoEquipoCrear = (modo: ModoEquipoFinca) => {
-    setFormCrear((prev) => ({
-      ...prev,
-      modoEquipo: modo,
-      trabajadoresIds: modo === 'solo' ? [] : prev.trabajadoresIds,
-    }));
-    if (modo === 'con_trabajadores') {
-      cargarTrabajadoresSiNecesario();
-    }
-  };
-
-  const toggleTrabajadorSeleccionado = (id: number) => {
-    setFormCrear((prev) => {
-      const existe = prev.trabajadoresIds.includes(id);
-      return {
-        ...prev,
-        trabajadoresIds: existe
-          ? prev.trabajadoresIds.filter((item) => item !== id)
-          : [...prev.trabajadoresIds, id],
-      };
-    });
-  };
-
   const handleCrearFincaSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creandoFinca) return;
     if (!formCrear.nombre.trim()) {
       toast.error('Escribe el nombre de la finca');
       return;
@@ -174,9 +115,8 @@ export default function TableroFincasPage() {
         nombre: formCrear.nombre.trim(),
         ubicacion: formCrear.ubicacion.trim() || undefined,
         descripcion: formCrear.descripcion.trim() || undefined,
-        modoEquipo: formCrear.modoEquipo,
-        trabajadoresIds:
-          formCrear.modoEquipo === 'con_trabajadores' ? formCrear.trabajadoresIds : [],
+        modoEquipo: 'solo',
+        trabajadoresIds: [],
         establecerActiva: true,
       });
 
@@ -212,7 +152,7 @@ export default function TableroFincasPage() {
 
   const handleGuardarEdicion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fincaEditando) return;
+    if (!fincaEditando || guardandoEdicion) return;
     if (!formEditar.nombre.trim()) {
       toast.error('El nombre de la finca no puede estar vacío');
       return;
@@ -285,7 +225,6 @@ export default function TableroFincasPage() {
   return (
     <ProtectedRoute>
       <div className="min-h-screen bg-gray-50 flex flex-col">
-        {/* Barra superior limpia tipo tablero/launcher */}
         <header className="bg-white border-b border-gray-200 sticky top-0 z-20">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -332,7 +271,6 @@ export default function TableroFincasPage() {
           </div>
         </header>
 
-        {/* Tablero principal de tarjetas */}
         <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1">
           <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
@@ -364,7 +302,6 @@ export default function TableroFincasPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {/* Tarjeta estilo Lucidchart para Crear Nueva Finca */}
               {isAdmin && (
                 <button
                   type="button"
@@ -376,12 +313,11 @@ export default function TableroFincasPage() {
                   </div>
                   <h3 className="text-lg font-bold text-gray-900">Crear Nueva Finca</h3>
                   <p className="text-xs text-gray-600 mt-1 max-w-[240px]">
-                    Ingresa datos rápidos, elige modo solo o con equipo y traza el área.
+                    Ingresa datos rápidos y traza el área de tu nueva finca.
                   </p>
                 </button>
               )}
 
-              {/* Tarjetas de Fincas Existentes */}
               {fincas.map((finca) => {
                 const tieneArea = Boolean(finca.poligonoPerimetro || finca.tienePerimetro);
                 const esConTrabajadores = finca.modoEquipo === 'con_trabajadores';
@@ -501,7 +437,7 @@ export default function TableroFincasPage() {
           )}
         </main>
 
-        {/* Modal 1: Crear Nueva Finca (Datos básicos rápidos -> Área) */}
+        {/* Modal 1: Crear Nueva Finca (por defecto en modo 'solo') */}
         <Modal
           isOpen={showCrearModal}
           onClose={() => setShowCrearModal(false)}
@@ -532,86 +468,9 @@ export default function TableroFincasPage() {
               onChange={(e) => setFormCrear({ ...formCrear, descripcion: e.target.value })}
             />
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                ¿Cómo trabajará esta finca?
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => handleModoEquipoCrear('solo')}
-                  className={`p-3 rounded-xl border text-left transition ${
-                    formCrear.modoEquipo === 'solo'
-                      ? 'border-green-600 bg-green-50 text-green-900'
-                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  <div className="text-xs font-bold flex items-center gap-1.5">
-                    <FiUser /> Solo
-                  </div>
-                  <p className="text-[11px] text-gray-500 mt-0.5">
-                    Sin trabajadores por ahora (puedes cambiarlo luego adentro).
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleModoEquipoCrear('con_trabajadores')}
-                  className={`p-3 rounded-xl border text-left transition ${
-                    formCrear.modoEquipo === 'con_trabajadores'
-                      ? 'border-blue-600 bg-blue-50 text-blue-900'
-                      : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  <div className="text-xs font-bold flex items-center gap-1.5">
-                    <FiUsers /> Con trabajadores
-                  </div>
-                  <p className="text-[11px] text-gray-500 mt-0.5">
-                    Asigna trabajadores desde ya o agrégales acceso después.
-                  </p>
-                </button>
-              </div>
+            <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-600">
+              La finca se creará en modo <span className="font-semibold text-gray-800">Solo</span>. Si más adelante necesitas personal, podrás crear y asignar cuentas manualmente dentro de la finca.
             </div>
-
-            {formCrear.modoEquipo === 'con_trabajadores' && (
-              <div className="p-3 rounded-xl bg-gray-50 border border-gray-200">
-                <p className="text-xs font-semibold text-gray-700 mb-2">
-                  Asignar trabajadores a esta finca:
-                </p>
-                {cargandoTrabajadores ? (
-                  <p className="text-xs text-gray-400">Cargando trabajadores...</p>
-                ) : trabajadoresDisponibles.length === 0 ? (
-                  <p className="text-xs text-gray-500">
-                    No hay trabajadores creados aún. Puedes crearlos y asignarlos dentro de la finca.
-                  </p>
-                ) : (
-                  <div className="max-h-36 overflow-y-auto space-y-1.5">
-                    {trabajadoresDisponibles.map((t) => {
-                      const checked = formCrear.trabajadoresIds.includes(t.id);
-                      return (
-                        <label
-                          key={t.id}
-                          className="flex items-center justify-between text-xs p-2 rounded-lg bg-white border border-gray-200 cursor-pointer hover:bg-blue-50/40"
-                        >
-                          <span className="font-medium text-gray-800">
-                            {t.nombre}{' '}
-                            {t.area && (
-                              <span className="text-gray-400 font-normal">({t.area})</span>
-                            )}
-                          </span>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleTrabajadorSeleccionado(t.id)}
-                            className="rounded text-blue-600 focus:ring-blue-500"
-                          />
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
 
             <label className="flex items-center gap-2 text-xs text-gray-700 pt-1 cursor-pointer">
               <input
