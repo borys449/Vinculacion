@@ -14,6 +14,7 @@ import {
   RegistroData,
   Usuario,
 } from '@/services/auth.service';
+import { clearFincaActivaId } from '@/utils/fincaActiva';
 
 interface AuthContextType {
   user: Usuario | null;
@@ -33,7 +34,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const router = useRouter();
 
   useEffect(() => {
-    // Verificar si hay un usuario guardado en localStorage
     const checkAuth = async () => {
       const token = localStorage.getItem('token');
       const savedUser = localStorage.getItem('user');
@@ -41,7 +41,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (token && savedUser) {
         try {
           setUser(JSON.parse(savedUser));
-          // Opcionalmente, verificar el token con el backend
           const response = await authService.getMe();
           if (response.success) {
             setUser(response.data);
@@ -64,10 +63,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     try {
       const response = await authService.login(data);
       if (response.success) {
-        localStorage.setItem('token', response.token);
+        if (response.token) {
+          localStorage.setItem('token', response.token);
+        }
         localStorage.setItem('user', JSON.stringify(response.data));
         setUser(response.data);
-        router.push('/dashboard');
+        router.push('/fincas');
       }
     } catch (error: any) {
       throw new Error(
@@ -80,10 +81,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     try {
       const response = await authService.registro(data);
       if (response.success) {
-        localStorage.setItem('token', response.token);
+        if (response.token) {
+          localStorage.setItem('token', response.token);
+        }
         localStorage.setItem('user', JSON.stringify(response.data));
         setUser(response.data);
-        router.push('/dashboard');
+        router.push('/fincas');
       }
     } catch (error: any) {
       throw new Error(
@@ -94,6 +97,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const logout = () => {
     authService.logout();
+    clearFincaActivaId();
+    localStorage.removeItem('token');
     setUser(null);
     router.push('/login');
   };

@@ -4,13 +4,32 @@ const Ganado = require('./Ganado');
 const Registro = require('./Registro');
 const Finca = require('./Finca');
 const Lote = require('./Lote');
+const FincaUsuario = require('./FincaUsuario');
 
-// Relaciones Finca - Usuario
+// Relaciones Finca - Usuario (compatibilidad existente + multi-finca / equipo)
 Finca.hasMany(Usuario, { foreignKey: 'fincaId', as: 'usuarios' });
 Usuario.belongsTo(Finca, { foreignKey: 'fincaId', as: 'finca' });
 
 Finca.belongsTo(Usuario, { foreignKey: 'propietarioId', as: 'propietario' });
 Usuario.hasMany(Finca, { foreignKey: 'propietarioId', as: 'fincasPropiedad' });
+
+Finca.belongsToMany(Usuario, {
+  through: 'finca_usuarios',
+  foreignKey: 'fincaId',
+  otherKey: 'usuarioId',
+  as: 'miembros',
+});
+Usuario.belongsToMany(Finca, {
+  through: 'finca_usuarios',
+  foreignKey: 'usuarioId',
+  otherKey: 'fincaId',
+  as: 'fincasAsignadas',
+});
+
+Finca.hasMany(FincaUsuario, { foreignKey: 'fincaId', as: 'asignaciones' });
+FincaUsuario.belongsTo(Finca, { foreignKey: 'fincaId', as: 'finca' });
+Usuario.hasMany(FincaUsuario, { foreignKey: 'usuarioId', as: 'asignacionesFinca' });
+FincaUsuario.belongsTo(Usuario, { foreignKey: 'usuarioId', as: 'usuario' });
 
 // Relaciones Finca - Lotes
 Finca.hasMany(Lote, { foreignKey: 'fincaId', as: 'lotes' });
@@ -66,5 +85,6 @@ module.exports = {
   Ganado,
   Registro,
   Finca,
-  Lote
+  Lote,
+  FincaUsuario,
 };

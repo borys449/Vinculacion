@@ -3,7 +3,15 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { FiHome, FiUsers, FiFileText, FiX, FiSettings, FiMapPin } from 'react-icons/fi';
+import {
+  FiHome,
+  FiUsers,
+  FiFileText,
+  FiX,
+  FiSettings,
+  FiMapPin,
+  FiGrid,
+} from 'react-icons/fi';
 import { GiCorn, GiCow } from 'react-icons/gi';
 
 interface SidebarProps {
@@ -20,6 +28,7 @@ export default function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
   const isGanaderia = user?.area === 'ganaderia';
 
   const navigation = [
+    { name: 'Mis Fincas', href: '/fincas', icon: FiGrid, show: true },
     { name: 'Dashboard', href: '/dashboard', icon: FiHome, show: true },
     {
       name: 'Cultivos',
