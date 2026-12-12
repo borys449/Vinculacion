@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node init && next dev -p 3001",
-    "build": "node init && next build",
-    "start": "node init && next start -p 3001",
-    "lint": "eslint"
+    "dev": "node node_modules/next/dist/bin/next dev -p 3001",
+    "build": "node init && node node_modules/next/dist/bin/next build",
+    "start": "node init && node node_modules/next/dist/bin/next start -p 3001",
+    "lint": "node node_modules/eslint/bin/eslint.js"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",

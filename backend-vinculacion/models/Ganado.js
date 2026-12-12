@@ -16,6 +16,14 @@ const Ganado = sequelize.define('Ganado', {
       len: [1, 255]
     }
   },
+  cantidad: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 1,
+    validate: {
+      min: 1
+    }
+  },
   tipo: {
     type: DataTypes.ENUM('bovino', 'porcino', 'ovino', 'caprino', 'avicola', 'oviparo', 'otro'),
     allowNull: false,
@@ -55,10 +63,7 @@ const Ganado = sequelize.define('Ganado', {
   },
   sexo: {
     type: DataTypes.ENUM('macho', 'hembra'),
-    allowNull: false,
-    validate: {
-      notEmpty: true
-    }
+    allowNull: true
   },
   pesoInicial: {
     type: DataTypes.DECIMAL(10, 2),

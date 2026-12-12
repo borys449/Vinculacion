@@ -4,9 +4,9 @@
   "description": "Backend para sistema de gesti\u00f3n agropecuaria Finca LODANA",
   "main": "server.js",
   "scripts": {
-    "start": "node init && sequelize-cli db:migrate && node server.js",
-    "dev": "node init && sequelize-cli db:migrate && nodemon server.js",
-    "test": "jest --runInBand",
+    "start": "node init && node node_modules/sequelize-cli/lib/sequelize db:migrate && node server.js",
+    "dev": "node init && node node_modules/sequelize-cli/lib/sequelize db:migrate && node node_modules/nodemon/bin/nodemon.js server.js",
+    "test": "node node_modules/jest/bin/jest.js --runInBand",
     "db:create": "node scripts/createDatabase.js"
   },
   "keywords": [

@@ -14,24 +14,16 @@ const {
   crearAnimal,
   actualizarAnimal,
   eliminarAnimal,
-  obtenerControlLechero,
-  obtenerResumenControlLechero,
-  registrarOrdenio,
   obtenerFotoAnimal,
 } = require('../controllers/ganadoController');
 
 router.use(protect);
 router.use(autorizarArea('ganaderia'));
 
-router.get('/control-lechero/resumen', obtenerResumenControlLechero);
-
 router
   .route('/')
   .get(obtenerGanado)
   .post(uploadAnimalPhoto, validateGanadoCreate, validate, crearAnimal);
-
-router.get('/:id/control-lechero', validateId, validate, obtenerControlLechero);
-router.post('/:id/ordenio', validateId, validate, registrarOrdenio);
 
 router
   .route('/:id')
