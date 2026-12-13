@@ -35,29 +35,34 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     const checkAuth = async () => {
-      const token = localStorage.getItem('token');
       const savedUser = localStorage.getItem('user');
 
-      if (token && savedUser) {
+      if (savedUser) {
         try {
           setUser(JSON.parse(savedUser));
-          const response = await authService.getMe();
-          if (response?.success && response.data) {
-            setUser(response.data);
-            localStorage.setItem('user', JSON.stringify(response.data));
-          }
-        } catch (error: any) {
-          const status = error?.response?.status;
-          if (status === 401) {
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
-            setUser(null);
-          } else {
-            console.warn('No se pudo revalidar sesión en background:', error);
-          }
+        } catch {
+          localStorage.removeItem('user');
         }
       }
-      setLoading(false);
+
+      try {
+        const response = await authService.getMe();
+        if (response?.success && response.data) {
+          setUser(response.data);
+          localStorage.setItem('user', JSON.stringify(response.data));
+        } else if (!savedUser) {
+          setUser(null);
+        }
+      } catch (error: any) {
+        const status = error?.response?.status;
+        if (status === 401) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          setUser(null);
+        }
+      } finally {
+        setLoading(false);
+      }
     };
 
     checkAuth();

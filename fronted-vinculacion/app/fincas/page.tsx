@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import ProtectedRoute from '@/components/ProtectedRoute';
@@ -22,17 +22,19 @@ import {
   FiCopy,
   FiTrash2,
   FiLogOut,
-  FiUsers,
   FiUser,
   FiArrowRight,
   FiSun,
   FiMoon,
   FiCheckCircle,
   FiAlertCircle,
+  FiMoreVertical,
+  FiHelpCircle,
+  FiMap,
 } from 'react-icons/fi';
 import { GiCorn } from 'react-icons/gi';
 
-export default function TableroFincasPage() {
+export default function InicioFincasPage() {
   const router = useRouter();
   const { user, logout, isAdmin } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -40,7 +42,14 @@ export default function TableroFincasPage() {
   const [fincas, setFincas] = useState<Finca[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Modal Crear Nueva Finca (por defecto modo 'solo', sin lista de usuarios preexistentes)
+  // Menú de tres puntos (⋮) abierto por ID de finca
+  const [menuAbiertoId, setMenuAbiertoId] = useState<number | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Modal de ayuda en la esquina superior derecha
+  const [showAyudaModal, setShowAyudaModal] = useState(false);
+
+  // Modal Crear Nueva Finca (por defecto modo 'solo')
   const [showCrearModal, setShowCrearModal] = useState(false);
   const [creandoFinca, setCreandoFinca] = useState(false);
   const [formCrear, setFormCrear] = useState<{
@@ -91,7 +100,23 @@ export default function TableroFincasPage() {
     }
   }, [user]);
 
+  // Cerrar menú de tres puntos al hacer clic fuera
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        menuAbiertoId !== null &&
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(event.target as Node)
+      ) {
+        setMenuAbiertoId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [menuAbiertoId]);
+
   const abrirModalCrear = () => {
+    setMenuAbiertoId(null);
     setFormCrear({
       nombre: '',
       ubicacion: '',
@@ -141,6 +166,7 @@ export default function TableroFincasPage() {
 
   const abrirEditarFinca = (e: React.MouseEvent, finca: Finca) => {
     e.stopPropagation();
+    setMenuAbiertoId(null);
     setFincaEditando(finca);
     setFormEditar({
       nombre: finca.nombre || '',
@@ -181,6 +207,7 @@ export default function TableroFincasPage() {
 
   const handleDuplicarFinca = async (e: React.MouseEvent, finca: Finca) => {
     e.stopPropagation();
+    setMenuAbiertoId(null);
     try {
       const res = await fincaService.duplicarFinca(finca.id, {
         copiarLotes: true,
@@ -197,6 +224,7 @@ export default function TableroFincasPage() {
 
   const handleEliminarFinca = async (e: React.MouseEvent, finca: Finca) => {
     e.stopPropagation();
+    setMenuAbiertoId(null);
     const ok = window.confirm(
       `¿Eliminar la finca "${finca.nombre}"?\nEsta acción eliminará su perímetro y lotes asociados.`
     );
@@ -213,7 +241,18 @@ export default function TableroFincasPage() {
     }
   };
 
+  const handleIrAMapa = (e: React.MouseEvent, finca: Finca) => {
+    e.stopPropagation();
+    setMenuAbiertoId(null);
+    setFincaActivaId(finca.id);
+    router.push(`/admin/configurar-mapa?fincaId=${finca.id}`);
+  };
+
   const entrarAFinca = (finca: Finca) => {
+    if (menuAbiertoId === finca.id) {
+      setMenuAbiertoId(null);
+      return;
+    }
     setFincaActivaId(finca.id);
     if (!finca.poligonoPerimetro && isAdmin) {
       router.push(`/admin/configurar-mapa?fincaId=${finca.id}`);
@@ -225,6 +264,7 @@ export default function TableroFincasPage() {
   return (
     <ProtectedRoute>
       <div className="min-h-screen bg-gray-50 flex flex-col">
+        {/* Barra superior de Inicio */}
         <header className="bg-white border-b border-gray-200 sticky top-0 z-20">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -233,18 +273,28 @@ export default function TableroFincasPage() {
               </div>
               <div>
                 <h1 className="text-base sm:text-lg font-bold text-gray-900 leading-tight">
-                  Mis Fincas
+                  Inicio
                 </h1>
                 <p className="text-xs text-gray-500 hidden sm:block">
-                  Selecciona una finca para entrar o crea una nueva
+                  Pantalla principal de tus fincas y proyectos
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3">
               <span className="hidden md:inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700">
                 {user?.nombre} • <span className="capitalize ml-1 font-semibold">{user?.tipo}</span>
               </span>
+
+              <button
+                type="button"
+                onClick={() => setShowAyudaModal(true)}
+                className="p-2 rounded-lg text-gray-500 hover:text-green-700 hover:bg-green-50 transition"
+                title="¿Cómo funciona esta pantalla?"
+                aria-label="Ayuda sobre cómo usar Inicio"
+              >
+                <FiHelpCircle className="h-5 w-5" />
+              </button>
 
               <button
                 type="button"
@@ -271,12 +321,13 @@ export default function TableroFincasPage() {
           </div>
         </header>
 
+        {/* Tablero principal de tarjetas */}
         <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1">
           <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <h2 className="text-2xl font-bold text-gray-900">Tablero de Proyectos / Fincas</h2>
+              <h2 className="text-2xl font-bold text-gray-900">Tus Fincas</h2>
               <p className="text-sm text-gray-600 mt-1">
-                Abre una tarjeta para gestionar su mapa, lotes, cultivos, ganado y equipo interno.
+                Selecciona una tarjeta para ingresar a su operación o crea una nueva finca.
               </p>
             </div>
 
@@ -313,24 +364,24 @@ export default function TableroFincasPage() {
                   </div>
                   <h3 className="text-lg font-bold text-gray-900">Crear Nueva Finca</h3>
                   <p className="text-xs text-gray-600 mt-1 max-w-[240px]">
-                    Ingresa datos rápidos y traza el área de tu nueva finca.
+                    Ingresa los datos básicos y traza el área de tu nueva finca.
                   </p>
                 </button>
               )}
 
               {fincas.map((finca) => {
                 const tieneArea = Boolean(finca.poligonoPerimetro || finca.tienePerimetro);
-                const esConTrabajadores = finca.modoEquipo === 'con_trabajadores';
+                const menuAbierto = menuAbiertoId === finca.id;
 
                 return (
                   <div
                     key={finca.id}
                     onClick={() => entrarAFinca(finca)}
-                    className="group min-h-[220px] rounded-2xl bg-white border border-gray-200 hover:border-green-500 shadow-sm hover:shadow-md p-6 flex flex-col justify-between transition-all cursor-pointer"
+                    className="group relative min-h-[220px] rounded-2xl bg-white border border-gray-200 hover:border-green-500 shadow-sm hover:shadow-md p-6 flex flex-col justify-between transition-all cursor-pointer"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
+                        <div className="min-w-0 pr-2">
                           <h3 className="text-lg font-bold text-gray-900 group-hover:text-green-700 transition-colors truncate">
                             {finca.nombre}
                           </h3>
@@ -348,33 +399,64 @@ export default function TableroFincasPage() {
 
                         {isAdmin && (
                           <div
-                            className="flex items-center gap-1 shrink-0"
+                            ref={menuAbierto ? menuContainerRef : null}
+                            className="relative shrink-0"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
                               type="button"
-                              onClick={(e) => abrirEditarFinca(e, finca)}
-                              title="Editar nombre o detalles"
-                              className="p-1.5 rounded-lg text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMenuAbiertoId(menuAbierto ? null : finca.id);
+                              }}
+                              title="Más opciones"
+                              aria-label="Más opciones de la finca"
+                              className="p-2 rounded-lg text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition"
                             >
-                              <FiEdit2 className="h-4 w-4" />
+                              <FiMoreVertical className="h-4 w-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={(e) => handleDuplicarFinca(e, finca)}
-                              title="Duplicar finca"
-                              className="p-1.5 rounded-lg text-gray-500 hover:text-purple-600 hover:bg-purple-50 transition"
-                            >
-                              <FiCopy className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => handleEliminarFinca(e, finca)}
-                              title="Eliminar finca"
-                              className="p-1.5 rounded-lg text-gray-500 hover:text-red-600 hover:bg-red-50 transition"
-                            >
-                              <FiTrash2 className="h-4 w-4" />
-                            </button>
+
+                            {menuAbierto && (
+                              <div className="absolute right-0 mt-1 w-48 rounded-xl bg-white border border-gray-200 shadow-lg py-1.5 z-30 text-xs">
+                                <button
+                                  type="button"
+                                  onClick={(e) => abrirEditarFinca(e, finca)}
+                                  className="w-full px-3.5 py-2 text-left text-gray-700 hover:bg-gray-50 flex items-center gap-2.5"
+                                >
+                                  <FiEdit2 className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                                  <span>Editar</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleDuplicarFinca(e, finca)}
+                                  className="w-full px-3.5 py-2 text-left text-gray-700 hover:bg-gray-50 flex items-center gap-2.5"
+                                >
+                                  <FiCopy className="h-3.5 w-3.5 text-purple-600 shrink-0" />
+                                  <span>Duplicar</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleIrAMapa(e, finca)}
+                                  className="w-full px-3.5 py-2 text-left text-gray-700 hover:bg-gray-50 flex items-center gap-2.5"
+                                >
+                                  <FiMap className="h-3.5 w-3.5 text-green-600 shrink-0" />
+                                  <span>Configurar mapa</span>
+                                </button>
+
+                                <div className="my-1 border-t border-gray-100" />
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleEliminarFinca(e, finca)}
+                                  className="w-full px-3.5 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2.5 font-medium"
+                                >
+                                  <FiTrash2 className="h-3.5 w-3.5 shrink-0" />
+                                  <span>Eliminar</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -388,22 +470,8 @@ export default function TableroFincasPage() {
 
                     <div className="pt-4 mt-4 border-t border-gray-100 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-semibold ${
-                            esConTrabajadores
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                              : 'bg-gray-100 text-gray-700 border border-gray-200'
-                          }`}
-                        >
-                          {esConTrabajadores ? (
-                            <>
-                              <FiUsers className="h-3 w-3" /> Con trabajadores
-                            </>
-                          ) : (
-                            <>
-                              <FiUser className="h-3 w-3" /> Solo
-                            </>
-                          )}
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-semibold bg-gray-100 text-gray-700 border border-gray-200">
+                          <FiUser className="h-3 w-3" /> Modo individual
                         </span>
 
                         <span
@@ -437,6 +505,39 @@ export default function TableroFincasPage() {
           )}
         </main>
 
+        {/* Modal de Ayuda en la esquina superior derecha */}
+        <Modal
+          isOpen={showAyudaModal}
+          onClose={() => setShowAyudaModal(false)}
+          title="¿Cómo usar Inicio?"
+          size="md"
+        >
+          <div className="space-y-4 text-sm text-gray-600">
+            <p className="text-gray-800 font-medium">
+              Esta es tu pantalla principal para administrar tus fincas como espacios de trabajo independientes:
+            </p>
+            <ul className="space-y-2.5 text-xs sm:text-sm list-disc pl-5">
+              <li>
+                <span className="font-semibold text-gray-900">Crear una finca:</span> haz clic en{' '}
+                <span className="font-semibold text-green-700">Nueva Finca</span> o en la tarjeta punteada. Cada finca inicia en modo individual por defecto.
+              </li>
+              <li>
+                <span className="font-semibold text-gray-900">Entrar a trabajar:</span> haz clic en cualquier tarjeta de finca para abrir su espacio operativo (o trazar su área si aún no tiene mapa).
+              </li>
+              <li>
+                <span className="font-semibold text-gray-900">Acciones rápidas (⋮):</span> usa el menú de tres puntos en la esquina superior derecha de cada tarjeta para{' '}
+                <span className="font-semibold">Editar</span>, <span className="font-semibold">Duplicar</span>,{' '}
+                <span className="font-semibold">Configurar mapa</span> o <span className="font-semibold text-red-600">Eliminar</span>.
+              </li>
+            </ul>
+            <div className="flex justify-end pt-3 border-t">
+              <Button type="button" onClick={() => setShowAyudaModal(false)}>
+                Entendido
+              </Button>
+            </div>
+          </div>
+        </Modal>
+
         {/* Modal 1: Crear Nueva Finca (por defecto en modo 'solo') */}
         <Modal
           isOpen={showCrearModal}
@@ -469,7 +570,7 @@ export default function TableroFincasPage() {
             />
 
             <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-600">
-              La finca se creará en modo <span className="font-semibold text-gray-800">Solo</span>. Si más adelante necesitas personal, podrás crear y asignar cuentas manualmente dentro de la finca.
+              La finca se creará en modo <span className="font-semibold text-gray-800">individual</span>. Si más adelante necesitas personal, podrás crear y asignar cuentas manualmente dentro de la finca.
             </div>
 
             <label className="flex items-center gap-2 text-xs text-gray-700 pt-1 cursor-pointer">
@@ -529,7 +630,7 @@ export default function TableroFincasPage() {
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                Modo de equipo
+                Modo de trabajo
               </label>
               <select
                 value={formEditar.modoEquipo}
@@ -541,7 +642,7 @@ export default function TableroFincasPage() {
                 }
                 className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:ring-2 focus:ring-green-500"
               >
-                <option value="solo">Solo</option>
+                <option value="solo">Individual</option>
                 <option value="con_trabajadores">Con trabajadores</option>
               </select>
             </div>
