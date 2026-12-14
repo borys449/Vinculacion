@@ -85,7 +85,21 @@ const connectDB = async () => {
   try {
     await sequelize.authenticate();
     console.log('Conexión a PostgreSQL establecida correctamente.');
-    
+
+    // Reparar posibles valores NULL previos en finca_usuarios.fechaActualizacion antes de sincronizar
+    await sequelize.query(`
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_name = 'finca_usuarios' AND column_name = 'fechaActualizacion'
+        ) THEN
+          UPDATE "finca_usuarios" SET "fechaActualizacion" = NOW() WHERE "fechaActualizacion" IS NULL;
+          ALTER TABLE "finca_usuarios" ALTER COLUMN "fechaActualizacion" SET DEFAULT NOW();
+        END IF;
+      END$$;
+    `).catch(() => {});
+
     // Sincronizar modelos (crea las tablas si no existen)
     if (process.env.NODE_ENV !== 'production') {
       await sequelize.sync({ alter: false });

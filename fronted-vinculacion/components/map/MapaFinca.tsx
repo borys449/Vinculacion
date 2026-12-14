@@ -7,6 +7,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet-draw/dist/leaflet.draw.css';
 import 'leaflet-draw';
+import GuiaVisualMapaModal from './GuiaVisualMapaModal';
 
 import iconUrl from 'leaflet/dist/images/marker-icon.png';
 import iconRetinaUrl from 'leaflet/dist/images/marker-icon-2x.png';
@@ -20,6 +21,8 @@ import {
   clampAndAdaptPolygonToFincaAndLotes,
   calculateBoundingBox,
   calculateCentroid,
+  calculatePolygonAreaSquareMeters,
+  convertSquareMetersToArea,
   exportToKML,
   parseKMLString,
   parseKMZBuffer,
@@ -61,6 +64,34 @@ function LeafletDrawControl({
 
     const drawColor =
       modoAccion === 'finca' ? '#2563eb' : tipoLote === 'agricultura' ? '#16a34a' : '#ca8a04';
+
+    const drawLocal = (L as any).drawLocal;
+    if (drawLocal?.draw) {
+      drawLocal.draw.toolbar.actions = {
+        title: 'Cancelar dibujo',
+        text: 'Cancelar',
+      };
+      drawLocal.draw.toolbar.finish = {
+        title: 'Finalizar dibujo',
+        text: 'Finalizar',
+      };
+      drawLocal.draw.toolbar.undo = {
+        title: 'Eliminar el último punto dibujado',
+        text: 'Eliminar último punto',
+      };
+      drawLocal.draw.toolbar.buttons.polygon = 'Dibujar un polígono';
+      if (drawLocal.draw.handlers?.polygon?.tooltip) {
+        drawLocal.draw.handlers.polygon.tooltip = {
+          start: 'Haz clic para empezar a dibujar el polígono.',
+          cont: 'Haz clic para continuar dibujando el polígono.',
+          end: 'Haz clic en el primer punto para cerrar el polígono.',
+        };
+      }
+      if (drawLocal.draw.handlers?.polyline) {
+        drawLocal.draw.handlers.polyline.error =
+          '<strong>Error:</strong> los bordes del polígono no pueden cruzarse.';
+      }
+    }
 
     const drawControl = new (L.Control as any).Draw({
       position: 'topright',
@@ -222,24 +253,22 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
       });
 
       marker.on('drag', (e: any) => {
-        const newPos: [number, number] = [e.latlng.lat, e.latlng.lng];
-        const updated = [...currentLatLngs];
+        const latlng = e.latlng || e.target?.getLatLng?.();
+        if (!latlng) return;
+        const newPos: [number, number] = [latlng.lat, latlng.lng];
+        const updated = [...pts];
         updated[index] = newPos;
-
-        if (index === 0 && updated.length > 2) {
-          updated[updated.length - 1] = newPos;
-        }
-
+        updated.push([updated[0][0], updated[0][1]]);
         poly.setLatLngs(updated);
       });
 
       marker.on('dragend', (e: any) => {
-        const newPos: [number, number] = [e.latlng.lat, e.latlng.lng];
-        const updated = [...currentLatLngs];
+        const latlng = e.target?.getLatLng?.() || e.latlng;
+        if (!latlng) return;
+        const newPos: [number, number] = [latlng.lat, latlng.lng];
+        const updated = [...pts];
         updated[index] = newPos;
-        if (index === 0 && updated.length > 2) {
-          updated[updated.length - 1] = newPos;
-        }
+        updated.push([updated[0][0], updated[0][1]]);
 
         setCurrentLatLngs(updated);
         onUpdateCoords(toGeoJsonCoords(updated));
@@ -289,7 +318,9 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
       });
 
       midMarker.on('drag', (e: any) => {
-        const newPos: [number, number] = [e.latlng.lat, e.latlng.lng];
+        const latlng = e.latlng || e.target?.getLatLng?.();
+        if (!latlng) return;
+        const newPos: [number, number] = [latlng.lat, latlng.lng];
         const previewPts = [...pts];
         previewPts.splice(index + 1, 0, newPos);
         previewPts.push([previewPts[0][0], previewPts[0][1]]);
@@ -297,7 +328,9 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
       });
 
       midMarker.on('dragend', (e: any) => {
-        const newPos: [number, number] = [e.latlng.lat, e.latlng.lng];
+        const latlng = e.target?.getLatLng?.() || e.latlng;
+        if (!latlng) return;
+        const newPos: [number, number] = [latlng.lat, latlng.lng];
         const newPts = [...pts];
         newPts.splice(index + 1, 0, newPos);
         newPts.push([newPts[0][0], newPts[0][1]]);
@@ -401,10 +434,12 @@ interface MapaFincaProps {
     tipo: 'agricultura' | 'ganaderia';
     geometria: any;
   }>;
-  onGuardarPerimetro: (geometria: any) => void;
-  onCrearLote: (lote: { nombre: string; tipo: 'agricultura' | 'ganaderia'; geometria: any }) => void;
-  onActualizarLote?: (id: number, data: Partial<any>) => void;
+  onGuardarPerimetro: (geometria: any) => void | Promise<void>;
+  onCrearLote: (lote: { nombre: string; tipo: 'agricultura' | 'ganaderia'; geometria: any }) => void | Promise<void>;
+  onActualizarLote?: (id: number, data: Partial<any>) => void | Promise<void>;
   onEliminarMapaCompleto?: () => void;
+  mostrarGuia?: boolean;
+  onCerrarGuia?: () => void;
 }
 
 export default function MapaFinca({
@@ -416,11 +451,19 @@ export default function MapaFinca({
   onCrearLote = () => {},
   onActualizarLote = () => {},
   onEliminarMapaCompleto = () => {},
+  mostrarGuia,
+  onCerrarGuia,
 }: MapaFincaProps) {
   const [isMounted, setIsMounted] = useState(false);
   const [modoAccion, setModoAccion] = useState<'finca' | 'lote' | 'modificar'>('finca');
   const [tipoLote, setTipoLote] = useState<'agricultura' | 'ganaderia'>('agricultura');
   const [nombreLote, setNombreLote] = useState('');
+  const [mostrarGuiaInterna, setMostrarGuiaInterna] = useState(false);
+  const guiaAbierta = mostrarGuia !== undefined ? mostrarGuia : mostrarGuiaInterna;
+  const cerrarGuia = () => {
+    setMostrarGuiaInterna(false);
+    onCerrarGuia?.();
+  };
 
   const [editandoTarget, setEditandoTarget] = useState<{
     tipo: 'finca' | 'lote';
@@ -449,6 +492,11 @@ export default function MapaFinca({
     return archivoImportado.poligonos.map((p) => p.coordinates);
   }, [archivoImportado]);
 
+  const areaPendienteM2 = useMemo(() => {
+    if (!geometriaPendiente) return 0;
+    return calculatePolygonAreaSquareMeters(geometriaPendiente);
+  }, [geometriaPendiente]);
+
   useEffect(() => {
     delete (L.Icon.Default.prototype as any)._getIconUrl;
     L.Icon.Default.mergeOptions({
@@ -457,6 +505,18 @@ export default function MapaFinca({
       shadowUrl: shadowUrl.src || shadowUrl,
     });
     setIsMounted(true);
+  }, []);
+
+  const handleUpdateCoords = useCallback((coords: Coordinate[]) => {
+    const geoJson = {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [coords],
+      },
+    };
+    setGeometriaPendiente(geoJson);
   }, []);
 
   if (!isMounted) {
@@ -520,19 +580,7 @@ export default function MapaFinca({
     });
   };
 
-  const handleUpdateCoords = (coords: Coordinate[]) => {
-    const geoJson = {
-      type: 'Feature',
-      properties: {},
-      geometry: {
-        type: 'Polygon',
-        coordinates: [coords],
-      },
-    };
-    setGeometriaPendiente(geoJson);
-  };
-
-  const confirmarGuardado = () => {
+  const confirmarGuardado = async () => {
     if (!geometriaPendiente) {
       alert('Dibuja o modifica un polígono antes de guardar.');
       return;
@@ -540,22 +588,22 @@ export default function MapaFinca({
 
     if (modoAccion === 'modificar' && editandoTarget) {
       if (editandoTarget.tipo === 'finca') {
-        onGuardarPerimetro(geometriaPendiente);
+        await onGuardarPerimetro(geometriaPendiente);
       } else if (editandoTarget.tipo === 'lote' && editandoTarget.id) {
-        onActualizarLote(Number(editandoTarget.id), {
+        await onActualizarLote(Number(editandoTarget.id), {
           geometria: geometriaPendiente,
         });
       }
       setEditandoTarget(null);
       setModoAccion('finca');
     } else if (modoAccion === 'finca') {
-      onGuardarPerimetro(geometriaPendiente);
+      await onGuardarPerimetro(geometriaPendiente);
     } else {
       if (!nombreLote.trim()) {
         alert('Por favor, ingresa un nombre para el lote antes de guardarlo.');
         return;
       }
-      onCrearLote({
+      await onCrearLote({
         nombre: nombreLote.trim(),
         tipo: tipoLote,
         geometria: geometriaPendiente,
@@ -693,6 +741,7 @@ export default function MapaFinca({
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex bg-gray-100 p-1 rounded-lg border border-gray-200">
             <button
+              type="button"
               onClick={() => {
                 setModoAccion('finca');
                 setGeometriaPendiente(null);
@@ -707,6 +756,7 @@ export default function MapaFinca({
               Perímetro Finca
             </button>
             <button
+              type="button"
               onClick={() => {
                 setModoAccion('lote');
                 setGeometriaPendiente(null);
@@ -722,6 +772,7 @@ export default function MapaFinca({
             </button>
             {perimetroCoords && (
               <button
+                type="button"
                 onClick={iniciarModificarPerimetro}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition flex items-center gap-1 ${
                   modoAccion === 'modificar'
@@ -746,6 +797,7 @@ export default function MapaFinca({
           </label>
 
           <button
+            type="button"
             onClick={handleExportarKML}
             title="Exportar mapa y lotes a formato Google Earth KML"
             className="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 shadow-sm transition flex items-center gap-1"
@@ -806,9 +858,16 @@ export default function MapaFinca({
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {areaPendienteM2 > 0 && (
+              <span className="px-2.5 py-1.5 rounded-lg bg-white border border-blue-200 text-blue-900 font-semibold text-xs">
+                Área: {Math.round(convertSquareMetersToArea(areaPendienteM2, 'hectareas') * 10000) / 10000} ha (
+                {Math.round(areaPendienteM2 * 100) / 100} m²)
+              </span>
+            )}
             {modoAccion === 'modificar' && (
               <button
+                type="button"
                 onClick={cancelarModificacion}
                 className="px-3 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 text-xs font-bold rounded-lg transition"
               >
@@ -816,6 +875,7 @@ export default function MapaFinca({
               </button>
             )}
             <button
+              type="button"
               onClick={confirmarGuardado}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow transition"
             >
@@ -829,6 +889,7 @@ export default function MapaFinca({
       <div className="h-[550px] w-full rounded-xl overflow-hidden shadow-md border border-gray-200 relative z-0">
         <div className="absolute top-4 left-14 z-[1000] flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setTriggerIrAFinca((prev) => prev + 1)}
             title="Centrar directamente en el perímetro guardado de la finca (sin GPS)"
             className="px-3.5 py-2 bg-white/95 hover:bg-white text-gray-800 text-xs font-bold rounded-lg shadow-lg border border-gray-300 flex items-center gap-2 transition hover:scale-105 active:scale-95 backdrop-blur-sm"
@@ -839,6 +900,7 @@ export default function MapaFinca({
 
           {perimetroCoords && (
             <button
+              type="button"
               onClick={handleEliminarMapaCompleto}
               title="Borrar mapa completo y todos los lotes para empezar desde cero"
               className="p-2 bg-white/95 hover:bg-red-50 text-red-600 hover:text-red-700 rounded-lg shadow-lg border border-gray-300 hover:border-red-300 transition hover:scale-105 active:scale-95 flex items-center justify-center backdrop-blur-sm"
@@ -854,6 +916,7 @@ export default function MapaFinca({
               📁 {archivoImportado.nombre}
             </span>
             <button
+              type="button"
               onClick={handleQuitarArchivoImportado}
               title="Quitar archivo importado y volver al mapa normal"
               className="text-cyan-200 hover:text-white font-bold ml-1 bg-cyan-800/80 hover:bg-red-600 px-2 py-0.5 rounded transition text-[11px]"
@@ -901,6 +964,7 @@ export default function MapaFinca({
                   <span className="text-gray-500">Límite oficial de la propiedad</span>
                   <div className="pt-2">
                     <button
+                      type="button"
                       onClick={iniciarModificarPerimetro}
                       className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded transition w-full"
                     >
@@ -970,18 +1034,21 @@ export default function MapaFinca({
                   </div>
                   <div className="flex flex-col gap-1 pt-1 border-t border-gray-200">
                     <button
+                      type="button"
                       onClick={() => aplicarPoligonoImportado(poly, 'finca')}
                       className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold rounded transition"
                     >
                       🏞️ Usar como Perímetro de Finca
                     </button>
                     <button
+                      type="button"
                       onClick={() => aplicarPoligonoImportado(poly, 'lote', 'agricultura')}
                       className="px-2 py-1 bg-green-600 hover:bg-green-700 text-white text-[10px] font-bold rounded transition"
                     >
                       🌱 Guardar como Lote Agrícola
                     </button>
                     <button
+                      type="button"
                       onClick={() => aplicarPoligonoImportado(poly, 'lote', 'ganaderia')}
                       className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold rounded transition"
                     >
@@ -1015,6 +1082,9 @@ export default function MapaFinca({
           />
         </MapContainer>
       </div>
+
+      {/* Modal de Guía Visual del Mapa */}
+      <GuiaVisualMapaModal open={guiaAbierta} onClose={cerrarGuia} />
     </div>
   );
 }

@@ -74,53 +74,30 @@ export default function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
           {/* Header con logo que regresa a Inicio (/fincas) */}
           <div className="flex items-center justify-between p-4 border-b min-h-[80px]">
             {isOpen ? (
-              <div className="flex items-center justify-between w-full gap-2">
-                <Link
-                  href="/fincas"
-                  onClick={() => setIsOpen(false)}
-                  title="Ir a Inicio"
-                  className="flex items-center flex-1 min-w-0 group rounded-lg p-1 -ml-1 hover:bg-gray-50 transition-colors"
-                >
-                  <GiCorn className="h-8 w-8 text-green-600 flex-shrink-0 group-hover:scale-105 transition-transform" />
-                  <div className="ml-3 flex-1 min-w-0">
-                    <span className="block text-base font-bold text-gray-800 group-hover:text-green-700 leading-tight transition-colors">
-                      Sistema Contable
-                    </span>
-                    <span className="block text-sm font-medium text-green-600 leading-tight">
-                      Agropecuario
-                    </span>
-                  </div>
-                </Link>
-
-                <button
-                  type="button"
-                  onClick={() => setIsOpen(false)}
-                  title="Cerrar barra lateral"
-                  aria-label="Cerrar barra lateral"
-                  className="p-2 rounded-lg text-gray-500 hover:text-green-700 hover:bg-green-50 transition-colors flex-shrink-0"
-                >
-                  <FiChevronLeft className="h-5 w-5" />
-                </button>
-              </div>
+              <Link
+                href="/fincas"
+                onClick={() => setIsOpen(false)}
+                title="Ir a Inicio"
+                className="flex items-center w-full min-w-0 group rounded-lg p-1 -ml-1 hover:bg-gray-50 transition-colors"
+              >
+                <GiCorn className="h-8 w-8 text-green-600 flex-shrink-0 group-hover:scale-105 transition-transform" />
+                <div className="ml-3 flex-1 min-w-0">
+                  <span className="block text-base font-bold text-gray-800 group-hover:text-green-700 leading-tight transition-colors">
+                    Sistema Contable
+                  </span>
+                  <span className="block text-sm font-medium text-green-600 leading-tight">
+                    Agropecuario
+                  </span>
+                </div>
+              </Link>
             ) : (
-              <div className="w-full flex flex-col items-center gap-2">
-                <Link
-                  href="/fincas"
-                  title="Ir a Inicio"
-                  className="flex justify-center text-gray-500 hover:text-gray-700 p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
-                >
-                  <GiCorn className="h-7 w-7 text-green-600" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setIsOpen(true)}
-                  title="Abrir barra lateral"
-                  aria-label="Abrir barra lateral"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-gray-300 bg-gray-50 text-gray-700 hover:text-green-700 hover:bg-green-50 hover:border-green-400 transition-colors"
-                >
-                  <FiChevronRight className="h-4 w-4" />
-                </button>
-              </div>
+              <Link
+                href="/fincas"
+                title="Ir a Inicio"
+                className="w-full flex justify-center text-gray-500 hover:text-gray-700 p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+              >
+                <GiCorn className="h-7 w-7 text-green-600" />
+              </Link>
             )}
           </div>
 

@@ -141,8 +141,14 @@ exports.crearCultivo = async (req, res) => {
       datosCultivo.ubicacion = lote.nombre;
     }
 
-    const unidadElegida = datosCultivo.unidad || 'hectareas';
-    const loteAreaM2 = calculatePolygonAreaSquareMeters(lote.geometria);
+    const unidadElegida = datosCultivo.unidad || lote.unidad || 'hectareas';
+    const polyM2 = lote.geometria ? calculatePolygonAreaSquareMeters(lote.geometria) : 0;
+    const loteAreaM2 =
+      polyM2 > 0
+        ? polyM2
+        : Number(lote.area) > 0
+          ? convertAreaToSquareMeters(lote.area, lote.unidad || 'hectareas')
+          : 0;
     if (loteAreaM2 > 0) {
       datosCultivo.area = convertSquareMetersToArea(loteAreaM2, unidadElegida);
       datosCultivo.unidad = unidadElegida;
@@ -240,7 +246,15 @@ exports.actualizarCultivo = async (req, res) => {
     const unidadCambiada = req.body.unidad !== undefined && req.body.unidad !== cultivo.unidad;
     const areaCambiada =
       req.body.area !== undefined && Number(req.body.area) !== Number(cultivo.area);
-    const loteAreaM2 = loteObjetivo ? calculatePolygonAreaSquareMeters(loteObjetivo.geometria) : 0;
+    const polyObjetivoM2 = loteObjetivo?.geometria
+      ? calculatePolygonAreaSquareMeters(loteObjetivo.geometria)
+      : 0;
+    const loteAreaM2 =
+      polyObjetivoM2 > 0
+        ? polyObjetivoM2
+        : Number(loteObjetivo?.area) > 0
+          ? convertAreaToSquareMeters(loteObjetivo.area, loteObjetivo.unidad || 'hectareas')
+          : 0;
 
     if (loteAreaM2 > 0 && (loteCambiado || unidadCambiada || areaCambiada)) {
       req.body.area = convertSquareMetersToArea(loteAreaM2, unidadDestino);
@@ -272,7 +286,11 @@ exports.actualizarCultivo = async (req, res) => {
         const valorNuevo = String(req.body[campo]);
 
         if (valorAntiguo !== valorNuevo) {
-          cambiosCultivo.push(`${campo}: '${valorNuevo}'`);
+          if (campo === 'loteId' && loteObjetivo?.nombre) {
+            cambiosCultivo.push(`lote: '${loteObjetivo.nombre}'`);
+          } else {
+            cambiosCultivo.push(`${campo}: '${valorNuevo}'`);
+          }
         }
       }
     });

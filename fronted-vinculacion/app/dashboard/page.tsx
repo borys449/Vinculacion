@@ -9,7 +9,13 @@ import { StatCard } from '@/components/ui/Card';
 import { cultivoService } from '@/services/cultivo.service';
 import { ganadoService } from '@/services/ganado.service';
 import { registroService } from '@/services/registro.service';
-import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
+import { fincaService } from '@/services/finca.service';
+import {
+  getFincaActivaId,
+  setFincaActivaId,
+  getFincaActivaNombre,
+  setFincaActivaNombre,
+} from '@/utils/fincaActiva';
 import { GiCorn, GiCow } from 'react-icons/gi';
 import {
   FiFileText,
@@ -50,11 +56,9 @@ export default function DashboardPage() {
     setFincaIdActual(resolverFincaId());
   }, [resolverFincaId]);
 
-  // Estados para segmentación de área
   const isAdmin = user?.tipo === 'administrador';
   const [areaFiltro, setAreaFiltro] = useState<'global' | 'cultivos' | 'ganaderia'>('global');
 
-  // Determinar área activa efectiva: si es admin usa el selector, si no, usa su área asignada
   const activeArea: 'global' | 'cultivos' | 'ganaderia' = useMemo(() => {
     if (isAdmin) return areaFiltro;
     if (user?.area === 'ganaderia') return 'ganaderia';
@@ -70,9 +74,14 @@ export default function DashboardPage() {
   });
   const [actividadReciente, setActividadReciente] = useState<any[]>([]);
   const [datosTendencias, setDatosTendencias] = useState<any[]>([]);
+  const [nombreFinca, setNombreFinca] = useState<string>(() => getFincaActivaNombre());
+  const [infoFincaActiva, setInfoFincaActiva] = useState<{
+    modoGestion?: 'basico' | 'avanzado';
+    areaTotal?: number | null;
+    unidadArea?: string | null;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Estados para el Modal de Bitácora Completa y Filtros
   const [showModalBitacora, setShowModalBitacora] = useState(false);
   const [historialCompleto, setHistorialCompleto] = useState<any[]>([]);
   const [mesSeleccionado, setMesSeleccionado] = useState('');
@@ -109,6 +118,25 @@ export default function DashboardPage() {
               data: { actividadReciente: [], datosGraficoTendencias: [] },
             })),
           ]);
+
+        if (targetFincaId) {
+          fincaService
+            .getMiFinca(targetFincaId)
+            .then((resF: any) => {
+              if (resF?.success && resF.data) {
+                if (resF.data.nombre) {
+                  setNombreFinca(resF.data.nombre);
+                  setFincaActivaNombre(resF.data.nombre);
+                }
+                setInfoFincaActiva({
+                  modoGestion: resF.data.modoGestion,
+                  areaTotal: resF.data.areaTotal,
+                  unidadArea: resF.data.unidadArea,
+                });
+              }
+            })
+            .catch(() => {});
+        }
 
         const totalIngresos =
           resumenRes?.success && resumenRes?.data
@@ -152,12 +180,36 @@ export default function DashboardPage() {
           costos: totalCostos,
         });
 
-        if (statsDashboardRes && statsDashboardRes.success && statsDashboardRes.data) {
-          setActividadReciente(statsDashboardRes.data.actividadReciente || []);
-          setDatosTendencias(statsDashboardRes.data.datosGraficoTendencias || []);
-        } else {
-          setActividadReciente([]);
-          setDatosTendencias([]);
+        const actividadLista =
+          statsDashboardRes && statsDashboardRes.success && statsDashboardRes.data
+            ? statsDashboardRes.data.actividadReciente || []
+            : [];
+
+        setActividadReciente(actividadLista);
+        setDatosTendencias(
+          statsDashboardRes && statsDashboardRes.success && statsDashboardRes.data
+            ? statsDashboardRes.data.datosGraficoTendencias || []
+            : []
+        );
+
+        const fincaDetectada =
+          (user?.fincaId && targetFincaId && Number(user.fincaId) === Number(targetFincaId)
+            ? user?.finca?.nombre
+            : '') ||
+          actividadLista.find(
+            (item: any) =>
+              item?.finca?.nombre &&
+              (!targetFincaId || !item?.fincaId || Number(item.fincaId) === Number(targetFincaId))
+          )?.finca?.nombre ||
+          (Array.isArray(registrosRes?.data)
+            ? registrosRes.data.find((r: any) => r?.finca?.nombre)?.finca?.nombre
+            : '') ||
+          getFincaActivaNombre() ||
+          '';
+
+        if (fincaDetectada) {
+          setNombreFinca(fincaDetectada);
+          setFincaActivaNombre(fincaDetectada);
         }
       } catch (error) {
         console.error('Error fetching dashboard data:', error);
@@ -165,7 +217,7 @@ export default function DashboardPage() {
         setLoading(false);
       }
     },
-    [fincaIdActual]
+    [fincaIdActual, user?.finca?.nombre, user?.fincaId]
   );
 
   useEffect(() => {
@@ -245,6 +297,9 @@ export default function DashboardPage() {
     return (actividadReciente || []).filter(filtrarPorRamaArea);
   }, [actividadReciente, filtrarPorRamaArea]);
 
+  const etiquetaFinca =
+    nombreFinca || (fincaIdActual ? `Finca #${fincaIdActual}` : 'la finca activa');
+
   const getAreaLabel = () => {
     if (activeArea === 'cultivos') return 'Cultivos';
     if (activeArea === 'ganaderia') return 'Ganadería';
@@ -263,18 +318,25 @@ export default function DashboardPage() {
     <ProtectedRoute>
       <DashboardLayout>
         <div>
-          {/* Header con título y selector de segmentación para administrador */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
+          {/* 1. Encabezado con bienvenida, nombre de la finca y selector de área */}
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
             <div>
               <h1 className="text-3xl font-bold text-gray-900">
                 Bienvenido, {user?.nombre?.trim()}
               </h1>
               <p className="text-gray-600 mt-1">
-                Panel de control - Sistema de Gestión Agropecuaria ({getAreaLabel()})
+                Aquí te presentamos el dashboard de{' '}
+                <span className="font-semibold text-gray-900">{etiquetaFinca}</span>
+                {infoFincaActiva?.modoGestion
+                  ? ` · Modo ${infoFincaActiva.modoGestion === 'basico' ? 'Básico' : 'Avanzado'}`
+                  : ''}
+                {infoFincaActiva?.areaTotal
+                  ? ` · ${Number(infoFincaActiva.areaTotal)} ${infoFincaActiva.unidadArea || 'ha'}`
+                  : ''}
+                {activeArea !== 'global' ? ` · ${getAreaLabel()}` : ''}
               </p>
             </div>
 
-            {/* Selector de segmentación exclusivo para administradores */}
             {isAdmin ? (
               <div className="flex items-center gap-1.5 bg-gray-100 p-1.5 rounded-xl border border-gray-200 self-start md:self-auto">
                 <span className="text-xs font-semibold text-gray-500 px-2 flex items-center gap-1">
@@ -330,7 +392,51 @@ export default function DashboardPage() {
             </div>
           ) : (
             <>
-              {/* Tarjetas flotantes filtradas de forma estricta según área */}
+              {/* 2. Accesos Directos en la parte superior */}
+              <div className="bg-white rounded-lg shadow-sm border p-4 mb-6">
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-sm font-semibold text-gray-800 uppercase tracking-wide">
+                    Accesos Directos
+                  </h2>
+                  <span className="text-xs text-gray-400">{etiquetaFinca}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {(activeArea === 'global' || activeArea === 'cultivos') && (
+                    <Link
+                      href="/cultivos"
+                      className="flex items-center justify-center gap-2.5 px-4 py-3 bg-green-50 hover:bg-green-100 rounded-lg transition-colors border border-green-100"
+                    >
+                      <GiCorn className="h-6 w-6 text-green-600 shrink-0" />
+                      <span className="text-sm font-semibold text-gray-800">Cultivos</span>
+                    </Link>
+                  )}
+                  {(activeArea === 'global' || activeArea === 'ganaderia') && (
+                    <Link
+                      href="/ganado"
+                      className="flex items-center justify-center gap-2.5 px-4 py-3 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors border border-blue-100"
+                    >
+                      <GiCow className="h-6 w-6 text-blue-600 shrink-0" />
+                      <span className="text-sm font-semibold text-gray-800">Ganado</span>
+                    </Link>
+                  )}
+                  <Link
+                    href="/registros"
+                    className="flex items-center justify-center gap-2.5 px-4 py-3 bg-purple-50 hover:bg-purple-100 rounded-lg transition-colors border border-purple-100"
+                  >
+                    <FiFileText className="h-5 w-5 text-purple-600 shrink-0" />
+                    <span className="text-sm font-semibold text-gray-800">Registros</span>
+                  </Link>
+                  <Link
+                    href="/registros"
+                    className="flex items-center justify-center gap-2.5 px-4 py-3 bg-yellow-50 hover:bg-yellow-100 rounded-lg transition-colors border border-yellow-100"
+                  >
+                    <FiTrendingUp className="h-5 w-5 text-yellow-600 shrink-0" />
+                    <span className="text-sm font-semibold text-gray-800">Reportes</span>
+                  </Link>
+                </div>
+              </div>
+
+              {/* 3. Tarjetas de métricas: cultivos, ganado, registros, ingresos, gastos y balance */}
               <div
                 className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${
                   activeArea === 'global' ? 'xl:grid-cols-6' : 'xl:grid-cols-5'
@@ -353,7 +459,13 @@ export default function DashboardPage() {
                   />
                 )}
                 <StatCard
-                  title={`Registros (${activeArea === 'cultivos' ? 'Cultivos' : activeArea === 'ganaderia' ? 'Ganadería' : 'Totales'})`}
+                  title={`Registros (${
+                    activeArea === 'cultivos'
+                      ? 'Cultivos'
+                      : activeArea === 'ganaderia'
+                      ? 'Ganadería'
+                      : 'Totales'
+                  })`}
                   value={stats.registros}
                   icon={<FiFileText className="h-6 w-6" />}
                   color="purple"
@@ -378,7 +490,7 @@ export default function DashboardPage() {
                 />
               </div>
 
-              {/* Gráfico de Barras: Tendencias Financieras del Área */}
+              {/* 4. Gráfico de Barras: Tendencias Financieras */}
               <div className="bg-white rounded-lg shadow-sm border p-6 mb-8">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
                   <div>
@@ -386,7 +498,7 @@ export default function DashboardPage() {
                       <FiTrendingUp className="text-blue-600" /> Tendencia Financiera (Últimos 6 Meses)
                     </h3>
                     <p className="text-xs text-gray-500 mt-0.5">
-                      Ingresos y gastos mensuales segmentados ({getAreaLabel()})
+                      Ingresos y gastos mensuales · {etiquetaFinca} ({getAreaLabel()})
                     </p>
                   </div>
                   <div className="flex items-center gap-3 text-xs text-gray-500">
@@ -441,125 +553,90 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Fila Inferior: Bitácora de Actividad Reciente y Accesos Rápidos */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div
-                  onClick={abrirModalBitacora}
-                  className="bg-white rounded-lg shadow-sm border p-6 lg:col-span-2 cursor-pointer hover:border-purple-400 transition-all group"
-                >
-                  <div className="flex justify-between items-center mb-4">
-                    <div>
-                      <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-                        <FiClock className="text-purple-600" /> Bitácora de Actividad Reciente
-                      </h3>
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        Trazabilidad exclusiva de: {getAreaLabel()}
-                      </p>
-                    </div>
-                    <span className="text-xs text-purple-600 font-medium group-hover:underline">
-                      Ver todo y filtrar →
-                    </span>
+              {/* 5. Bitácora de Actividad Reciente al final */}
+              <div
+                onClick={abrirModalBitacora}
+                className="bg-white rounded-lg shadow-sm border p-6 cursor-pointer hover:border-purple-400 transition-all group"
+              >
+                <div className="flex justify-between items-center mb-4">
+                  <div>
+                    <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+                      <FiClock className="text-purple-600" /> Bitácora de Actividad Reciente
+                    </h3>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      Trazabilidad exclusiva de: {etiquetaFinca} ({getAreaLabel()})
+                    </p>
                   </div>
-
-                  <div className="space-y-4">
-                    {actividadRecienteFiltrada.length === 0 ? (
-                      <p className="text-sm text-gray-500 text-center py-6">
-                        No hay registros de actividad reciente para {getAreaLabel()}.
-                      </p>
-                    ) : (
-                      actividadRecienteFiltrada.map((item) => {
-                        const nombreUsuario = item.registradoPor
-                          ? item.registradoPor.nombre
-                          : 'Sistema';
-                        const iniciales = obtenerIniciales(nombreUsuario);
-                        const fechaFormateada = new Date(item.fecha).toLocaleDateString('es-ES', {
-                          day: '2-digit',
-                          month: 'short',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        });
-
-                        return (
-                          <div
-                            key={item.id}
-                            className="flex items-start gap-3 pb-3 border-b border-gray-100 last:border-0 last:pb-0"
-                          >
-                            <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
-                              {iniciales}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm text-gray-900 font-medium truncate">
-                                {nombreUsuario}{' '}
-                                <span className="text-xs text-gray-500 font-normal">
-                                  ({item.tipo})
-                                </span>
-                              </p>
-                              <p className="text-xs text-gray-600 truncate">{item.descripcion}</p>
-                              <div className="flex items-center gap-2 mt-1">
-                                <span className="text-[10px] bg-gray-100 text-gray-700 px-2 py-0.5 rounded uppercase font-semibold">
-                                  {item.categoria}
-                                </span>
-                                <span className="text-[10px] text-gray-400">{fechaFormateada}</span>
-                              </div>
-                            </div>
-                            <div className="text-right shrink-0">
-                              {Number(item.ingresos) > 0 ? (
-                                <span className="text-xs font-semibold text-green-600">
-                                  +${parseFloat(item.ingresos).toFixed(2)}
-                                </span>
-                              ) : Number(item.costo) > 0 ? (
-                                <span className="text-xs font-semibold text-red-600">
-                                  -${parseFloat(item.costo).toFixed(2)}
-                                </span>
-                              ) : (
-                                <span className="text-xs font-semibold text-gray-400">
-                                  Operativo
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+                  <span className="text-xs text-purple-600 font-medium group-hover:underline">
+                    Ver todo y filtrar →
+                  </span>
                 </div>
 
-                <div className="bg-white rounded-lg shadow-sm border p-6">
-                  <h3 className="text-lg font-semibold text-gray-900 mb-4">Accesos Rápidos</h3>
-                  <div className="grid grid-cols-2 gap-4">
-                    {(activeArea === 'global' || activeArea === 'cultivos') && (
-                      <Link
-                        href="/cultivos"
-                        className="flex flex-col items-center justify-center p-4 bg-green-50 hover:bg-green-100 rounded-lg transition-colors"
-                      >
-                        <GiCorn className="h-8 w-8 text-green-600 mb-2" />
-                        <span className="text-sm font-medium text-gray-700">Cultivos</span>
-                      </Link>
-                    )}
-                    {(activeArea === 'global' || activeArea === 'ganaderia') && (
-                      <Link
-                        href="/ganado"
-                        className="flex flex-col items-center justify-center p-4 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
-                      >
-                        <GiCow className="h-8 w-8 text-blue-600 mb-2" />
-                        <span className="text-sm font-medium text-gray-700">Ganado</span>
-                      </Link>
-                    )}
-                    <Link
-                      href="/registros"
-                      className="flex flex-col items-center justify-center p-4 bg-purple-50 hover:bg-purple-100 rounded-lg transition-colors"
-                    >
-                      <FiFileText className="h-8 w-8 text-purple-600 mb-2" />
-                      <span className="text-sm font-medium text-gray-700">Registros</span>
-                    </Link>
-                    <Link
-                      href="/registros"
-                      className="flex flex-col items-center justify-center p-4 bg-yellow-50 hover:bg-yellow-100 rounded-lg transition-colors"
-                    >
-                      <FiTrendingUp className="h-8 w-8 text-yellow-600 mb-2" />
-                      <span className="text-sm font-medium text-gray-700">Reportes</span>
-                    </Link>
-                  </div>
+                <div className="space-y-4">
+                  {actividadRecienteFiltrada.length === 0 ? (
+                    <p className="text-sm text-gray-500 text-center py-6">
+                      No hay registros de actividad reciente para {getAreaLabel()}.
+                    </p>
+                  ) : (
+                    actividadRecienteFiltrada.map((item) => {
+                      const nombreUsuario = item.registradoPor
+                        ? item.registradoPor.nombre
+                        : 'Sistema';
+                      const iniciales = obtenerIniciales(nombreUsuario);
+                      const fechaFormateada = new Date(item.fecha).toLocaleDateString('es-ES', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      });
+
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex items-start gap-3 pb-3 border-b border-gray-100 last:border-0 last:pb-0"
+                        >
+                          <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
+                            {iniciales}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm text-gray-900 font-medium truncate">
+                              {nombreUsuario}{' '}
+                              <span className="text-xs text-gray-500 font-normal">
+                                ({item.tipo})
+                              </span>
+                            </p>
+                            <p className="text-xs text-gray-600 truncate">{item.descripcion}</p>
+                            <div className="flex items-center flex-wrap gap-2 mt-1">
+                              <span className="text-[10px] bg-gray-100 text-gray-700 px-2 py-0.5 rounded uppercase font-semibold">
+                                {item.categoria}
+                              </span>
+                              {(item.finca?.nombre || nombreFinca) && (
+                                <span className="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded font-medium">
+                                  {item.finca?.nombre || nombreFinca}
+                                </span>
+                              )}
+                              <span className="text-[10px] text-gray-400">{fechaFormateada}</span>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            {Number(item.ingresos) > 0 ? (
+                              <span className="text-xs font-semibold text-green-600">
+                                +${parseFloat(item.ingresos).toFixed(2)}
+                              </span>
+                            ) : Number(item.costo) > 0 ? (
+                              <span className="text-xs font-semibold text-red-600">
+                                -${parseFloat(item.costo).toFixed(2)}
+                              </span>
+                            ) : (
+                              <span className="text-xs font-semibold text-gray-400">
+                                Operativo
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
             </>
@@ -575,7 +652,7 @@ export default function DashboardPage() {
                       Bitácora Completa de Actividad
                     </h2>
                     <p className="text-xs text-gray-500 mt-0.5">
-                      Historial operativo y trazabilidad ({getAreaLabel()})
+                      Historial operativo y trazabilidad · {etiquetaFinca} ({getAreaLabel()})
                     </p>
                   </div>
                   <button
@@ -673,10 +750,15 @@ export default function DashboardPage() {
                                 </span>
                               </p>
                               <p className="text-xs text-gray-600 mt-0.5">{item.descripcion}</p>
-                              <div className="flex items-center gap-2 mt-2">
+                              <div className="flex items-center flex-wrap gap-2 mt-2">
                                 <span className="text-[10px] bg-white border border-gray-200 text-gray-700 px-2 py-0.5 rounded uppercase font-semibold">
                                   {item.categoria}
                                 </span>
+                                {(item.finca?.nombre || nombreFinca) && (
+                                  <span className="text-[10px] bg-emerald-50 border border-emerald-200 text-emerald-700 px-2 py-0.5 rounded font-medium">
+                                    {item.finca?.nombre || nombreFinca}
+                                  </span>
+                                )}
                                 <span className="text-[10px] text-gray-400">{fechaFormateada}</span>
                               </div>
                             </div>

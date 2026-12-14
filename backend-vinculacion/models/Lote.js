@@ -20,7 +20,16 @@ const Lote = sequelize.define('Lote', {
   },
   geometria: {
     type: DataTypes.JSONB,
-    allowNull: false
+    allowNull: true
+  },
+  area: {
+    type: DataTypes.DECIMAL(14, 6),
+    allowNull: true
+  },
+  unidad: {
+    type: DataTypes.ENUM('metros', 'hectareas', 'kilometros'),
+    allowNull: false,
+    defaultValue: 'hectareas'
   },
   fincaId: {
     type: DataTypes.INTEGER,

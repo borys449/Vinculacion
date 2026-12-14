@@ -1,17 +1,23 @@
 import api from '@/lib/axios';
 
+export type ModoEquipoFinca = 'solo' | 'con_trabajadores';
+export type ModoGestionFinca = 'basico' | 'avanzado';
+export type UnidadAreaFinca = 'metros' | 'hectareas' | 'kilometros';
+
 export interface Lote {
   id: number;
   nombre: string;
   tipo: 'agricultura' | 'ganaderia';
   geometria: any;
+  area?: number | null;
+  unidad?: UnidadAreaFinca;
   fincaId: number;
   creadoPorId: number;
   creadoPor?: {
     id: number;
     nombre: string;
     tipo: string;
-    area: string;
+    area?: number | null;
   };
   cultivos?: Array<{
     id: number;
@@ -31,21 +37,30 @@ export interface Lote {
   }>;
 }
 
-export type ModoEquipoFinca = 'solo' | 'con_trabajadores';
-
 export interface Finca {
   id: number;
   nombre: string;
   ubicacion?: string | null;
   descripcion?: string | null;
   modoEquipo?: ModoEquipoFinca;
+  modoGestion?: ModoGestionFinca;
+  areaTotal?: number | null;
+  unidadArea?: UnidadAreaFinca;
   poligonoPerimetro: any;
   propietarioId: number;
   tienePerimetro?: boolean;
   totalMiembros?: number;
   rolEnFinca?: 'administrador' | 'trabajador';
   esPropietario?: boolean;
+  favorita?: boolean;
   lotes?: Lote[];
+}
+
+export interface LoteInicialPayload {
+  nombre: string;
+  tipo: 'agricultura' | 'ganaderia';
+  area: number;
+  unidad?: UnidadAreaFinca;
 }
 
 export interface CrearFincaPayload {
@@ -56,6 +71,11 @@ export interface CrearFincaPayload {
   trabajadoresIds?: number[];
   poligonoPerimetro?: any;
   establecerActiva?: boolean;
+  modoGestion?: ModoGestionFinca;
+  areaTotal?: number;
+  unidadArea?: UnidadAreaFinca;
+  loteInicial?: LoteInicialPayload;
+  lotesIniciales?: LoteInicialPayload[];
 }
 
 export const fincaService = {
@@ -77,6 +97,9 @@ export const fincaService = {
       ubicacion?: string | null;
       descripcion?: string | null;
       modoEquipo?: ModoEquipoFinca;
+      modoGestion?: ModoGestionFinca;
+      areaTotal?: number;
+      unidadArea?: UnidadAreaFinca;
     }
   ) => {
     const response = await api.patch(`/fincas/${id}`, data);
@@ -93,6 +116,14 @@ export const fincaService = {
 
   eliminarFinca: async (id: number) => {
     const response = await api.delete(`/fincas/${id}`);
+    return response.data;
+  },
+
+  toggleFavorita: async (id: number, favorita?: boolean) => {
+    const response = await api.patch(
+      `/fincas/${id}/favorita`,
+      typeof favorita === 'boolean' ? { favorita } : {}
+    );
     return response.data;
   },
 
@@ -119,7 +150,7 @@ export const fincaService = {
 
   eliminarMapaCompleto: async (fincaId?: number | string) => {
     const response = await api.delete('/fincas/mi-finca/mapa', {
-      params: fincaId ? { fincaId } : undefined,
+      params: fincaId ? { fincaId: Number(fincaId) } : undefined,
     });
     return response.data;
   },
@@ -164,6 +195,8 @@ export const fincaService = {
       nombre: string;
       tipo: 'agricultura' | 'ganaderia';
       geometria: any;
+      area?: number;
+      unidad?: UnidadAreaFinca;
       fincaId?: number | string;
     },
     fincaId?: number | string
