@@ -39,7 +39,17 @@ const FincaUsuario = sequelize.define(
       allowNull: false,
       defaultValue: true,
     },
+    favorita: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
     fechaRegistro: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
+    },
+    fechaActualizacion: {
       type: DataTypes.DATE,
       allowNull: false,
       defaultValue: DataTypes.NOW,
@@ -49,7 +59,7 @@ const FincaUsuario = sequelize.define(
     tableName: 'finca_usuarios',
     timestamps: true,
     createdAt: 'fechaAsignacion',
-    updatedAt: false,
+    updatedAt: 'fechaActualizacion',
   }
 );
 

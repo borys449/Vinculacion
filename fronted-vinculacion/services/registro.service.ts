@@ -39,6 +39,10 @@ export interface Registro {
     nombre: string;
     tipo: 'agricultura' | 'ganaderia';
   };
+  finca?: {
+    id: number;
+    nombre: string;
+  };
   fechaRegistro: string;
 }
 

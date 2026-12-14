@@ -27,6 +27,16 @@ import {
 import { FiPlus, FiEdit, FiTrash2, FiSearch } from 'react-icons/fi';
 import { format } from 'date-fns';
 
+const obtenerAreaLoteM2 = (lote: any): number => {
+  const polyM2 = lote?.geometria ? calculatePolygonAreaSquareMeters(lote.geometria) : 0;
+  if (polyM2 > 0) return polyM2;
+  const areaNum = Number(lote?.area);
+  if (Number.isFinite(areaNum) && areaNum > 0) {
+    return convertAreaToSquareMeters(areaNum, (lote.unidad || 'hectareas') as AreaUnit);
+  }
+  return 0;
+};
+
 export default function CultivosPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
@@ -182,10 +192,9 @@ export default function CultivosPage() {
 
   const selectedLoteId = useWatch({ control, name: 'loteId' });
   const selectedLote = lotes.find((l) => String(l.id) === String(selectedLoteId || ''));
-  const selectedLoteHasGeometry =
-    !!selectedLote && calculatePolygonAreaSquareMeters(selectedLote.geometria) > 0;
+  const selectedLoteAreaM2 = selectedLote ? obtenerAreaLoteM2(selectedLote) : 0;
   const isAreaLocked =
-    !selectedLoteId || selectedLoteHasGeometry || (areaBaseM2 !== null && areaBaseM2 > 0);
+    !selectedLoteId || selectedLoteAreaM2 > 0 || (areaBaseM2 !== null && areaBaseM2 > 0);
 
   const handleLoteChange = (loteIdValue: string) => {
     if (!loteIdValue) {
@@ -200,10 +209,12 @@ export default function CultivosPage() {
       return;
     }
 
-    const areaM2 = calculatePolygonAreaSquareMeters(lote.geometria);
+    const areaM2 = obtenerAreaLoteM2(lote);
     if (areaM2 > 0) {
       setAreaBaseM2(areaM2);
-      const unidadActual = (getValues('unidad') as AreaUnit) || 'hectareas';
+      const unidadActual =
+        ((lote as any).unidad as AreaUnit) || (getValues('unidad') as AreaUnit) || 'hectareas';
+      setValue('unidad', unidadActual as any, { shouldValidate: true, shouldDirty: true });
       const converted = convertSquareMetersToArea(areaM2, unidadActual);
       setValue('area', converted, { shouldValidate: true, shouldDirty: true });
     } else {
@@ -233,7 +244,7 @@ export default function CultivosPage() {
     setEditingCultivo(cultivo);
     const loteId = cultivo.loteId;
     const lote = lotes.find((l) => l.id === loteId);
-    const loteAreaM2 = lote ? calculatePolygonAreaSquareMeters(lote.geometria) : 0;
+    const loteAreaM2 = lote ? obtenerAreaLoteM2(lote) : 0;
     const savedArea = Number(cultivo.area);
 
     if (loteAreaM2 > 0) {
@@ -438,10 +449,10 @@ export default function CultivosPage() {
                               : 'Seleccione un lote...',
                         },
                         ...lotes.map((l) => {
-                          const m2 = calculatePolygonAreaSquareMeters(l.geometria);
+                          const m2 = obtenerAreaLoteM2(l);
                           const areaSuffix =
                             m2 > 0
-                              ? ` — ${convertSquareMetersToArea(m2, 'hectareas')} ha`
+                              ? ` — ${Math.round(convertSquareMetersToArea(m2, 'hectareas') * 10000) / 10000} ha`
                               : '';
                           return {
                             value: String(l.id),

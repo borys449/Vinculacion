@@ -14,6 +14,7 @@ const {
   obtenerUsuariosFinca,
   asignarUsuarioFinca,
   actualizarAsignacionFinca,
+  toggleFavoritaFinca,
 } = require('../controllers/fincaController');
 
 router.use(protect);
@@ -25,6 +26,7 @@ router.get('/mi-finca', obtenerMiFinca);
 router.put('/mi-finca/perimetro', autorizar('administrador'), actualizarPerimetro);
 router.delete('/mi-finca/mapa', autorizar('administrador'), eliminarMapaCompleto);
 
+router.patch('/:id/favorita', validateId, validate, toggleFavoritaFinca);
 router.patch('/:id', validateId, validate, autorizar('administrador'), actualizarDetallesFinca);
 router.post('/:id/duplicar', validateId, validate, autorizar('administrador'), duplicarFinca);
 router.delete('/:id', validateId, validate, autorizar('administrador'), eliminarFinca);

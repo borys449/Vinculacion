@@ -14,13 +14,13 @@ Finca.belongsTo(Usuario, { foreignKey: 'propietarioId', as: 'propietario' });
 Usuario.hasMany(Finca, { foreignKey: 'propietarioId', as: 'fincasPropiedad' });
 
 Finca.belongsToMany(Usuario, {
-  through: 'finca_usuarios',
+  through: FincaUsuario,
   foreignKey: 'fincaId',
   otherKey: 'usuarioId',
   as: 'miembros',
 });
 Usuario.belongsToMany(Finca, {
-  through: 'finca_usuarios',
+  through: FincaUsuario,
   foreignKey: 'usuarioId',
   otherKey: 'fincaId',
   as: 'fincasAsignadas',

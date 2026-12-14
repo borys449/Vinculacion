@@ -1,6 +1,12 @@
-const { obtenerMiFinca, actualizarPerimetro, eliminarMapaCompleto } = require('../controllers/fincaController');
+const {
+  listarFincas,
+  obtenerMiFinca,
+  actualizarPerimetro,
+  eliminarMapaCompleto,
+  toggleFavoritaFinca,
+} = require('../controllers/fincaController');
 const { obtenerLotes, crearLote, actualizarLote, eliminarLote } = require('../controllers/loteController');
-const { Finca, Lote, Registro, Cultivo, Ganado } = require('../models');
+const { Finca, FincaUsuario, Lote, Registro, Cultivo, Ganado } = require('../models');
 
 describe('Fincas & Lotes Controller & Rules', () => {
   let req, res;
@@ -83,6 +89,79 @@ describe('Fincas & Lotes Controller & Rules', () => {
       expect(mockFinca.update).toHaveBeenCalledWith({ poligonoPerimetro: null });
       expect(Registro.create).toHaveBeenCalledWith(expect.objectContaining({
         categoria: 'Reinicio de Mapa'
+      }));
+    });
+
+    test('actualizarPerimetro no sobrescribe el nombre real de la finca con un ID numérico', async () => {
+      const mockFinca = {
+        id: 13,
+        nombre: 'Hacienda La Esperanza',
+        propietarioId: 1,
+        update: jest.fn().mockResolvedValue(true)
+      };
+      jest.spyOn(Finca, 'findByPk').mockResolvedValue(mockFinca);
+      jest.spyOn(FincaUsuario, 'findOne').mockResolvedValue(null);
+      jest.spyOn(Registro, 'create').mockResolvedValue({});
+
+      req.body = {
+        poligonoPerimetro: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [] } },
+        nombre: 13,
+        fincaId: 13,
+      };
+
+      await actualizarPerimetro(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockFinca.update).toHaveBeenCalledWith({
+        poligonoPerimetro: req.body.poligonoPerimetro,
+      });
+    });
+
+    test('listarFincas ordena primero las fincas marcadas como favoritas', async () => {
+      jest.spyOn(FincaUsuario, 'findAll')
+        .mockResolvedValueOnce([
+          { fincaId: 1, rolEnFinca: 'administrador', favorita: false },
+          { fincaId: 2, rolEnFinca: 'administrador', favorita: true },
+        ])
+        .mockResolvedValueOnce([{ fincaId: 1 }, { fincaId: 2 }]);
+      jest.spyOn(FincaUsuario, 'findOrCreate').mockResolvedValue([{}, false]);
+
+      jest.spyOn(Finca, 'findAll').mockResolvedValue([
+        { id: 1, nombre: 'Finca Alpha', propietarioId: 1, poligonoPerimetro: null, toJSON: () => ({ id: 1, nombre: 'Finca Alpha' }) },
+        { id: 2, nombre: 'Finca Favorita', propietarioId: 1, poligonoPerimetro: null, toJSON: () => ({ id: 2, nombre: 'Finca Favorita' }) },
+      ]);
+
+      await listarFincas(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      const payload = res.json.mock.calls[0][0];
+      expect(payload.data.map((f) => f.id)).toEqual([2, 1]);
+      expect(payload.data[0].favorita).toBe(true);
+      expect(payload.data[1].favorita).toBe(false);
+    });
+
+    test('toggleFavoritaFinca marca y desmarca favorito por usuario y finca', async () => {
+      const mockFinca = { id: 4, nombre: 'Finca El Sol', propietarioId: 1 };
+      const mockAsignacion = {
+        fincaId: 4,
+        usuarioId: 1,
+        favorita: false,
+        update: jest.fn().mockResolvedValue(true),
+      };
+      jest.spyOn(Finca, 'findByPk').mockResolvedValue(mockFinca);
+      jest.spyOn(FincaUsuario, 'findOne').mockResolvedValue(mockAsignacion);
+      jest.spyOn(FincaUsuario, 'findOrCreate').mockResolvedValue([mockAsignacion, false]);
+
+      req.params = { id: 4 };
+      req.body = {};
+
+      await toggleFavoritaFinca(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockAsignacion.update).toHaveBeenCalledWith({ favorita: true, activo: true });
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+        success: true,
+        data: { fincaId: 4, favorita: true },
       }));
     });
   });

@@ -1,4 +1,4 @@
-const { Registro, Usuario, Cultivo, Ganado, Lote } = require('../models');
+const { Registro, Usuario, Cultivo, Ganado, Lote, Finca } = require('../models');
 const { Op } = require('sequelize');
 
 const resolverFincaId = (req) => {
@@ -173,6 +173,9 @@ const obtenerIncludeRegistros = () => {
   ];
   if (Lote) {
     inc.push({ model: Lote, as: 'lote', attributes: ['id', 'nombre', 'tipo'], required: false });
+  }
+  if (Finca) {
+    inc.push({ model: Finca, as: 'finca', attributes: ['id', 'nombre'], required: false });
   }
   return inc;
 };

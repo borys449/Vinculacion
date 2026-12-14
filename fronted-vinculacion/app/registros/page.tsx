@@ -354,6 +354,15 @@ export default function RegistrosPage() {
       label: 'Tipo',
       render: (value: string) => value.charAt(0).toUpperCase() + value.slice(1),
     },
+    {
+      key: 'finca',
+      label: 'Finca',
+      render: (value: any) => (
+        <span className="text-xs font-medium text-gray-700">
+          {value?.nombre || 'Finca activa'}
+        </span>
+      ),
+    },
     { key: 'categoria', label: 'Categoría' },
     { key: 'descripcion', label: 'Descripción' },
     {
@@ -422,6 +431,15 @@ export default function RegistrosPage() {
       render: (value: string) => (
         <span className="px-2 py-0.5 rounded text-xs font-semibold bg-gray-100 text-gray-700 uppercase">
           {value || 'General'}
+        </span>
+      ),
+    },
+    {
+      key: 'finca',
+      label: 'Finca',
+      render: (value: any) => (
+        <span className="text-xs font-medium text-gray-700">
+          {value?.nombre || 'Finca activa'}
         </span>
       ),
     },

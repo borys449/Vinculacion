@@ -71,7 +71,7 @@ exports.obtenerGanado = async (req, res) => {
         {
           model: Lote,
           as: 'lote',
-          attributes: ['id', 'nombre', 'tipo'],
+          attributes: ['id', 'nombre', 'tipo', 'area', 'unidad'],
         },
       ],
       order: [['fechaRegistro', 'DESC']],
@@ -105,6 +105,11 @@ exports.obtenerAnimal = async (req, res) => {
           model: Usuario,
           as: 'responsable',
           attributes: ['id', 'nombre', 'email', 'area'],
+        },
+        {
+          model: Lote,
+          as: 'lote',
+          attributes: ['id', 'nombre', 'tipo', 'area', 'unidad'],
         },
       ],
     });

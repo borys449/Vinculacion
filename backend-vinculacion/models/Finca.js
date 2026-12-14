@@ -27,6 +27,20 @@ const Finca = sequelize.define(
       allowNull: false,
       defaultValue: 'solo',
     },
+    modoGestion: {
+      type: DataTypes.ENUM('basico', 'avanzado'),
+      allowNull: false,
+      defaultValue: 'avanzado',
+    },
+    areaTotal: {
+      type: DataTypes.DECIMAL(14, 6),
+      allowNull: true,
+    },
+    unidadArea: {
+      type: DataTypes.ENUM('metros', 'hectareas', 'kilometros'),
+      allowNull: false,
+      defaultValue: 'hectareas',
+    },
     poligonoPerimetro: {
       type: DataTypes.JSONB,
       allowNull: true,
