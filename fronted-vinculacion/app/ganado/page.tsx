@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { isAxiosError } from 'axios';
 import { useAuth } from '@/context/AuthContext';
@@ -22,6 +22,7 @@ import {
   CrearGanadoFormData,
 } from '@/services/ganado.service';
 import { fincaService, Lote } from '@/services/finca.service';
+import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
 import {
   PROPOSITOS_BOVINO,
   RAZAS_POR_PROPOSITO,
@@ -109,8 +110,34 @@ function getCantidadAnimalLabel(tipo: Ganado['tipo'], cantidad: number): string 
 export default function GanadoPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const paramFincaId = searchParams.get('fincaId');
 
-  // Redirección de seguridad según rol y área
+  const resolverFincaId = useCallback((): number | null => {
+    if (paramFincaId) {
+      const parsed = Number(paramFincaId);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        setFincaActivaId(parsed);
+        return parsed;
+      }
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  }, [paramFincaId]);
+
+  const [fincaIdActual, setFincaIdActual] = useState<number | null>(() => {
+    if (paramFincaId && !Number.isNaN(Number(paramFincaId)) && Number(paramFincaId) > 0) {
+      return Number(paramFincaId);
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  });
+
+  useEffect(() => {
+    const resId = resolverFincaId();
+    setFincaIdActual(resId);
+  }, [resolverFincaId]);
+
   useEffect(() => {
     if (!authLoading) {
       if (!user) {
@@ -127,7 +154,6 @@ export default function GanadoPage() {
     }
   }, [user, authLoading, router]);
 
-  // Estados de datos
   const [ganado, setGanado] = useState<Ganado[]>([]);
   const [lotesGanaderos, setLotesGanaderos] = useState<Lote[]>([]);
   const [loading, setLoading] = useState(true);
@@ -153,7 +179,8 @@ export default function GanadoPage() {
 
     let active = true;
     let objectUrl: string | null = null;
-    ganadoService.getPhoto(editingAnimal.id)
+    ganadoService
+      .getPhoto(editingAnimal.id)
       .then((blob) => {
         if (active) {
           objectUrl = URL.createObjectURL(blob);
@@ -171,13 +198,11 @@ export default function GanadoPage() {
     };
   }, [modalOpen, editingAnimal?.id, editingAnimal?.foto]);
 
-  // Estados para búsqueda y filtrado de inventario
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('todos');
   const [propositoFilter, setPropositoFilter] = useState('todos');
   const [loteFilter, setLoteFilter] = useState('todos');
 
-  // Formulario de Ganado
   const {
     register,
     handleSubmit,
@@ -204,7 +229,6 @@ export default function GanadoPage() {
     },
   });
 
-  // Watchers para lógica reactiva del formulario
   const watchTipo = useWatch({ control, name: 'tipo' });
   const watchEspecie = useWatch({ control, name: 'especie' });
   const watchProposito = useWatch({ control, name: 'proposito' });
@@ -214,7 +238,6 @@ export default function GanadoPage() {
   const sexoConocido = watchSexo === 'macho' || watchSexo === 'hembra';
   const sexoParaValidar = watchSexo === 'macho' ? 'macho' : 'hembra';
 
-  // Opciones de raza dinámicas filtradas por propósito
   const opcionesRaza = useMemo(() => {
     if (watchTipo === 'bovino') {
       if (watchProposito && RAZAS_POR_PROPOSITO[watchProposito as PropositoBovino]) {
@@ -231,12 +254,13 @@ export default function GanadoPage() {
     if (watchTipo === 'caprino') {
       if (watchProposito && RAZAS_POR_PROPOSITO_CAPRINO[watchProposito as PropositoCaprino]) {
         const razas = RAZAS_POR_PROPOSITO_CAPRINO[watchProposito as PropositoCaprino];
-        const razaCaprinaExistente = editingAnimal?.tipo === 'caprino'
-          && editingAnimal.raza === watchRaza
-          && watchRaza
-          && !razas.includes(watchRaza)
-          ? [watchRaza]
-          : [];
+        const razaCaprinaExistente =
+          editingAnimal?.tipo === 'caprino' &&
+          editingAnimal.raza === watchRaza &&
+          watchRaza &&
+          !razas.includes(watchRaza)
+            ? [watchRaza]
+            : [];
         return [...razas, ...razaCaprinaExistente];
       }
       return [];
@@ -244,33 +268,35 @@ export default function GanadoPage() {
     if (watchTipo === 'ovino') {
       if (watchProposito && RAZAS_POR_PROPOSITO_OVINO[watchProposito as PropositoOvino]) {
         const razas = RAZAS_POR_PROPOSITO_OVINO[watchProposito as PropositoOvino];
-        const razaOvinaExistente = editingAnimal?.tipo === 'ovino'
-          && editingAnimal.raza === watchRaza
-          && watchRaza
-          && !razas.includes(watchRaza)
-          ? [watchRaza]
-          : [];
+        const razaOvinaExistente =
+          editingAnimal?.tipo === 'ovino' &&
+          editingAnimal.raza === watchRaza &&
+          watchRaza &&
+          !razas.includes(watchRaza)
+            ? [watchRaza]
+            : [];
         return [...razas, ...razaOvinaExistente];
       }
       return [];
     }
     if (esTipoAvicola(watchTipo) && watchEspecie && watchProposito) {
-      const razas = RAZAS_POR_ESPECIE_Y_PROPOSITO[watchEspecie as EspecieAvicola][
-        watchProposito as PropositoAvicola
-      ] || [];
-      const razaAvicolaExistente = editingAnimal
-        && esTipoAvicola(editingAnimal.tipo)
-        && editingAnimal.raza === watchRaza
-        && watchRaza
-        && !razas.includes(watchRaza)
-        ? [watchRaza]
-        : [];
+      const razas =
+        RAZAS_POR_ESPECIE_Y_PROPOSITO[watchEspecie as EspecieAvicola][
+          watchProposito as PropositoAvicola
+        ] || [];
+      const razaAvicolaExistente =
+        editingAnimal &&
+        esTipoAvicola(editingAnimal.tipo) &&
+        editingAnimal.raza === watchRaza &&
+        watchRaza &&
+        !razas.includes(watchRaza)
+          ? [watchRaza]
+          : [];
       return [...razas, ...razaAvicolaExistente];
     }
     return [];
   }, [watchTipo, watchEspecie, watchProposito, watchRaza, editingAnimal]);
 
-  // Validación biológica en tiempo real (Edad vs. Peso)
   const evaluacionBiologicaForm = useMemo(() => {
     if (!watchFechaNacimiento) {
       return { edadMeses: null, etapa: '', alertas: [] };
@@ -294,7 +320,11 @@ export default function GanadoPage() {
         peso: pesoAValidar,
         proposito: watchProposito as PropositoCaprino,
       });
-      return { edadMeses: res.edadMeses, etapa: res.etapa, alertas: sexoConocido ? res.alertas : [] };
+      return {
+        edadMeses: res.edadMeses,
+        etapa: res.etapa,
+        alertas: sexoConocido ? res.alertas : [],
+      };
     }
 
     if (watchTipo === 'ovino') {
@@ -305,7 +335,11 @@ export default function GanadoPage() {
         proposito: watchProposito as PropositoOvino,
         raza: watchRaza,
       });
-      return { edadMeses: res.edadMeses, etapa: res.etapa, alertas: sexoConocido ? res.alertas : [] };
+      return {
+        edadMeses: res.edadMeses,
+        etapa: res.etapa,
+        alertas: sexoConocido ? res.alertas : [],
+      };
     }
 
     if (esTipoAvicola(watchTipo) && watchEspecie) {
@@ -326,35 +360,52 @@ export default function GanadoPage() {
     }
 
     return { edadMeses: null, etapa: '', alertas: [] };
-  }, [watchTipo, watchEspecie, watchProposito, watchRaza, sexoConocido, sexoParaValidar, watchFechaNacimiento]);
+  }, [
+    watchTipo,
+    watchEspecie,
+    watchProposito,
+    watchRaza,
+    sexoConocido,
+    sexoParaValidar,
+    watchFechaNacimiento,
+  ]);
 
-  // Cargar inventario de ganado
-  const fetchGanado = async () => {
+  const fetchGanado = useCallback(async () => {
     try {
-      const response = await ganadoService.getAll();
+      setLoading(true);
+      const response = await ganadoService.getAll({ fincaId: fincaIdActual });
       if (response.success) {
         setGanado(response.data);
+      } else {
+        setGanado([]);
       }
     } catch (error) {
       console.error('Error fetching ganado:', error);
       toast.error('Error al cargar inventario de ganado');
+      setGanado([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, [fincaIdActual]);
 
   useEffect(() => {
     if (!authLoading && user && (user.tipo === 'administrador' || user.area === 'ganaderia')) {
-      fincaService.getLotes().then((res) => {
-        if (res.success) {
-          setLotesGanaderos(res.data.filter((lote: Lote) => lote.tipo === 'ganaderia'));
-        }
-      }).catch(console.error);
-      // These effects fetch remote data; their state updates occur after the requests resolve.
+      setLotesGanaderos([]);
+      setLoteFilter('todos');
+      fincaService
+        .getLotes(fincaIdActual ?? undefined)
+        .then((res) => {
+          if (res.success && Array.isArray(res.data)) {
+            setLotesGanaderos(res.data.filter((lote: Lote) => lote.tipo === 'ganaderia'));
+          } else {
+            setLotesGanaderos([]);
+          }
+        })
+        .catch(() => setLotesGanaderos([]));
       // eslint-disable-next-line react-hooks/set-state-in-effect
       void fetchGanado();
     }
-  }, [authLoading, user]);
+  }, [authLoading, user, fincaIdActual, fetchGanado]);
 
   const filteredGanado = ganado.filter((animal) => {
     const search = searchTerm.toLowerCase();
@@ -388,13 +439,23 @@ export default function GanadoPage() {
         sexo: data.sexo || null,
         tipo: esTipoAvicola(data.tipo) ? 'avicola' : data.tipo,
         especie: esTipoAvicola(data.tipo) ? data.especie || null : null,
-        proposito: (data.tipo === 'bovino' || data.tipo === 'porcino' || data.tipo === 'caprino' || data.tipo === 'ovino' || esTipoAvicola(data.tipo))
-          ? data.proposito || null
-          : null,
+        proposito:
+          data.tipo === 'bovino' ||
+          data.tipo === 'porcino' ||
+          data.tipo === 'caprino' ||
+          data.tipo === 'ovino' ||
+          esTipoAvicola(data.tipo)
+            ? data.proposito || null
+            : null,
       };
 
       if (editingAnimal) {
-        const res = await ganadoService.update(editingAnimal.id, payload, selectedPhoto);
+        const res = await ganadoService.update(
+          editingAnimal.id,
+          payload,
+          selectedPhoto,
+          fincaIdActual
+        );
         toast.success('Lote actualizado exitosamente');
         if (res.advertenciasBiologicas?.length) {
           toast(res.advertenciasBiologicas[0], { icon: '⚠️', duration: 5000 });
@@ -406,7 +467,7 @@ export default function GanadoPage() {
           estado: 'activo',
           activo: true,
         };
-        const res = await ganadoService.create(datosLote, selectedPhoto);
+        const res = await ganadoService.create(datosLote, selectedPhoto, fincaIdActual);
         toast.success(`Lote registrado con ${getCantidadAnimalLabel(data.tipo, data.cantidad)}`);
         if (res.advertenciasBiologicas?.length) {
           toast(res.advertenciasBiologicas[0], { icon: '⚠️', duration: 5000 });
@@ -423,7 +484,7 @@ export default function GanadoPage() {
   const handleDelete = async (id: number) => {
     if (confirm('¿Está seguro de eliminar este lote de ganado?')) {
       try {
-        await ganadoService.delete(id);
+        await ganadoService.delete(id, fincaIdActual);
         toast.success('Lote eliminado');
         void fetchGanado();
       } catch (error: unknown) {
@@ -443,13 +504,15 @@ export default function GanadoPage() {
     } else if (!proposito && animal.tipo === 'porcino') {
       proposito = 'carne';
     } else if (!proposito && animal.tipo === 'caprino') {
-      proposito = PROPOSITOS_CAPRINO.find(({ value }) =>
-        RAZAS_POR_PROPOSITO_CAPRINO[value].includes(animal.raza || '')
-      )?.value || 'reproduccion';
+      proposito =
+        PROPOSITOS_CAPRINO.find(({ value }) =>
+          RAZAS_POR_PROPOSITO_CAPRINO[value].includes(animal.raza || '')
+        )?.value || 'reproduccion';
     } else if (!proposito && animal.tipo === 'ovino') {
-      proposito = PROPOSITOS_OVINO.find(({ value }) =>
-        RAZAS_POR_PROPOSITO_OVINO[value].includes(animal.raza || '')
-      )?.value || 'reproduccion';
+      proposito =
+        PROPOSITOS_OVINO.find(({ value }) =>
+          RAZAS_POR_PROPOSITO_OVINO[value].includes(animal.raza || '')
+        )?.value || 'reproduccion';
     }
     reset({
       identificacion: animal.identificacion,
@@ -498,7 +561,6 @@ export default function GanadoPage() {
     setEditingPhotoUrl(null);
   };
 
-  // Mapeo estético de badges
   const estadoColors: Record<string, string> = {
     activo: 'bg-green-100 text-green-800',
     inactivo: 'bg-gray-100 text-gray-800',
@@ -536,9 +598,10 @@ export default function GanadoPage() {
           <div className="text-xs text-gray-500">
             {row.identificacion} · {getTipoGanadoLabel(row.tipo)}
             {row.especie
-              ? ` · ${ESPECIES_AVICOLAS.find((especie) =>
-                especie.value === row.especie
-              )?.label || row.especie}`
+              ? ` · ${
+                  ESPECIES_AVICOLAS.find((especie) => especie.value === row.especie)?.label ||
+                  row.especie
+                }`
               : ''}
           </div>
         </div>
@@ -547,8 +610,7 @@ export default function GanadoPage() {
     {
       key: 'raza',
       label: 'Raza',
-      render: (_value: unknown, row: Ganado) =>
-        row.raza || 'Sin especificar',
+      render: (_value: unknown, row: Ganado) => row.raza || 'Sin especificar',
     },
     {
       key: 'proposito',
@@ -562,10 +624,16 @@ export default function GanadoPage() {
             row.tipo !== 'caprino' &&
             row.tipo !== 'ovino') ||
           !value
-        ) return <span className="text-gray-400 text-xs">-</span>;
-        const config = propositoBadges[value] || { label: value, class: 'bg-gray-100 text-gray-800' };
+        )
+          return <span className="text-gray-400 text-xs">-</span>;
+        const config = propositoBadges[value] || {
+          label: value,
+          class: 'bg-gray-100 text-gray-800',
+        };
         return (
-          <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${config.class}`}>
+          <span
+            className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${config.class}`}
+          >
             {config.label}
           </span>
         );
@@ -645,8 +713,7 @@ export default function GanadoPage() {
     },
   ];
 
-  // Pantalla de carga mientras valida permisos
-  if (authLoading || (!user || (user.tipo !== 'administrador' && user.area !== 'ganaderia'))) {
+  if (authLoading || !user || (user.tipo !== 'administrador' && user.area !== 'ganaderia')) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gray-50">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>
@@ -665,7 +732,7 @@ export default function GanadoPage() {
                 Inventario de ganado por lote
               </h1>
               <p className="mt-1 text-sm text-gray-500">
-                Registra y administra grupos de animales por lote y cantidad.
+                Registra y administra grupos de animales por lote y cantidad de la finca activa.
               </p>
             </div>
             <Button onClick={handleOpenNewModal} icon={<FiPlus />}>
@@ -673,97 +740,90 @@ export default function GanadoPage() {
             </Button>
           </div>
 
-          {/* ========================================================================= */}
-          {/* PESTAÑA 1: INVENTARIO DE GANADO */}
-          {/* ========================================================================= */}
           <Card
-              title="Inventario por lote"
-              subtitle="Consulta y gestiona las cantidades de cada especie agrupadas por lote"
-            >
-              {/* Barra de búsqueda y filtros */}
-              <div className="flex flex-col md:flex-row gap-4 mb-6 items-center justify-between bg-gray-50 p-4 rounded-xl border border-gray-100">
-                <div className="relative w-full md:w-72">
-                  <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-gray-400">
-                    <FiSearch />
-                  </span>
-                  <input
-                    type="text"
-                    placeholder="Buscar por lote, especie, raza o identificación..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full pl-9 pr-4 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
-                  <span className="text-gray-600 text-sm flex items-center gap-1 font-medium">
-                    <FiFilter /> Filtros:
-                  </span>
-                  <select
-                    value={loteFilter}
-                    onChange={(e) => setLoteFilter(e.target.value)}
-                    className="bg-white border border-gray-300 rounded-lg text-sm text-gray-900 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500 cursor-pointer"
-                    aria-label="Filtrar por lote ganadero"
-                  >
-                    <option value="todos">Todos los lotes</option>
-                    {lotesGanaderos.map((lote) => (
-                      <option key={lote.id} value={String(lote.id)}>
-                        {lote.nombre}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={propositoFilter}
-                    onChange={(e) => setPropositoFilter(e.target.value)}
-                    className="bg-white border border-gray-300 rounded-lg text-sm text-gray-900 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500 cursor-pointer"
-                  >
-                    <option value="todos">Todos los Propósitos</option>
-                    <option value="leche">Leche</option>
-                    <option value="huevos">Huevos (Avícolas)</option>
-                    <option value="carne">Carne</option>
-                    <option value="lana">Lana</option>
-                    <option value="doble_proposito">Doble Propósito</option>
-                    <option value="reproduccion">Reproducción</option>
-                  </select>
-
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    className="bg-white border border-gray-300 rounded-lg text-sm text-gray-900 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500 cursor-pointer"
-                  >
-                    <option value="todos">Todos los Estados</option>
-                    <option value="activo">Activo</option>
-                    <option value="inactivo">Inactivo</option>
-                    <option value="vendido">Vendido</option>
-                    <option value="gestacion">Gestación</option>
-                    <option value="fallecido">Fallecido</option>
-                  </select>
-                </div>
+            title="Inventario por lote"
+            subtitle="Consulta y gestiona las cantidades de cada especie agrupadas por lote"
+          >
+            <div className="flex flex-col md:flex-row gap-4 mb-6 items-center justify-between bg-gray-50 p-4 rounded-xl border border-gray-100">
+              <div className="relative w-full md:w-72">
+                <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-gray-400">
+                  <FiSearch />
+                </span>
+                <input
+                  type="text"
+                  placeholder="Buscar por lote, especie, raza o identificación..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all"
+                />
               </div>
 
-              {loading ? (
-                <div className="flex justify-center py-12">
-                  <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-green-600"></div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <p className="text-sm text-gray-600">
-                    {totalAnimalesFiltrados} {totalAnimalesFiltrados === 1 ? 'animal' : 'animales'} en{' '}
-                    {filteredGanado.length} {filteredGanado.length === 1 ? 'grupo' : 'grupos'} de lote
-                    {loteFilter !== 'todos' ? ' (filtro aplicado)' : ''}.
-                  </p>
-                  <Table
-                    columns={columns}
-                    data={filteredGanado}
-                    emptyMessage="No hay lotes ganaderos que coincidan con los filtros seleccionados."
-                  />
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
+                <span className="text-gray-600 text-sm flex items-center gap-1 font-medium">
+                  <FiFilter /> Filtros:
+                </span>
+                <select
+                  value={loteFilter}
+                  onChange={(e) => setLoteFilter(e.target.value)}
+                  className="bg-white border border-gray-300 rounded-lg text-sm text-gray-900 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500 cursor-pointer"
+                  aria-label="Filtrar por lote ganadero"
+                >
+                  <option value="todos">Todos los lotes</option>
+                  {lotesGanaderos.map((lote) => (
+                    <option key={lote.id} value={String(lote.id)}>
+                      {lote.nombre}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={propositoFilter}
+                  onChange={(e) => setPropositoFilter(e.target.value)}
+                  className="bg-white border border-gray-300 rounded-lg text-sm text-gray-900 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500 cursor-pointer"
+                >
+                  <option value="todos">Todos los Propósitos</option>
+                  <option value="leche">Leche</option>
+                  <option value="huevos">Huevos (Avícolas)</option>
+                  <option value="carne">Carne</option>
+                  <option value="lana">Lana</option>
+                  <option value="doble_proposito">Doble Propósito</option>
+                  <option value="reproduccion">Reproducción</option>
+                </select>
+
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="bg-white border border-gray-300 rounded-lg text-sm text-gray-900 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500 cursor-pointer"
+                >
+                  <option value="todos">Todos los Estados</option>
+                  <option value="activo">Activo</option>
+                  <option value="inactivo">Inactivo</option>
+                  <option value="vendido">Vendido</option>
+                  <option value="gestacion">Gestación</option>
+                  <option value="fallecido">Fallecido</option>
+                </select>
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="flex justify-center py-12">
+                <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-green-600"></div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-gray-600">
+                  {totalAnimalesFiltrados} {totalAnimalesFiltrados === 1 ? 'animal' : 'animales'} en{' '}
+                  {filteredGanado.length} {filteredGanado.length === 1 ? 'grupo' : 'grupos'} de lote
+                  {loteFilter !== 'todos' ? ' (filtro aplicado)' : ''}.
+                </p>
+                <Table
+                  columns={columns}
+                  data={filteredGanado}
+                  emptyMessage="No hay lotes ganaderos que coincidan con los filtros seleccionados."
+                />
+              </div>
+            )}
           </Card>
 
-          {/* ========================================================================= */}
-          {/* MODAL: REGISTRAR / EDITAR LOTE */}
-          {/* ========================================================================= */}
           <Modal
             isOpen={modalOpen}
             onClose={handleCloseModal}
@@ -777,7 +837,9 @@ export default function GanadoPage() {
                   error={errors.identificacion?.message}
                   {...register('identificacion')}
                   readOnly={!editingAnimal}
-                  className={!editingAnimal ? 'bg-gray-50 cursor-not-allowed font-semibold text-gray-600' : ''}
+                  className={
+                    !editingAnimal ? 'bg-gray-50 cursor-not-allowed font-semibold text-gray-600' : ''
+                  }
                   required
                 />
 
@@ -793,7 +855,8 @@ export default function GanadoPage() {
                     required
                   />
                   <p className="mt-1 text-xs text-gray-500">
-                    Se guarda una sola ficha para el grupo completo; puedes ajustar esta cantidad al editar el lote.
+                    Se guarda una sola ficha para el grupo completo; puedes ajustar esta cantidad al
+                    editar el lote.
                   </p>
                 </div>
 
@@ -801,8 +864,17 @@ export default function GanadoPage() {
                   label="Lote Ganadero (Obligatorio)"
                   error={errors.loteId?.message}
                   options={[
-                    { value: '', label: lotesGanaderos.length === 0 ? 'Sin lotes ganaderos (cree uno primero)' : 'Seleccione un lote ganadero...' },
-                    ...lotesGanaderos.map((l) => ({ value: String(l.id), label: `${l.nombre} (ID: ${l.id})` })),
+                    {
+                      value: '',
+                      label:
+                        lotesGanaderos.length === 0
+                          ? 'Sin lotes ganaderos (cree uno primero)'
+                          : 'Seleccione un lote ganadero...',
+                    },
+                    ...lotesGanaderos.map((l) => ({
+                      value: String(l.id),
+                      label: `${l.nombre} (ID: ${l.id})`,
+                    })),
                   ]}
                   {...register('loteId')}
                   required
@@ -846,7 +918,8 @@ export default function GanadoPage() {
                       setValue('proposito', propositoInicial);
                       setValue(
                         'raza',
-                        RAZAS_POR_ESPECIE_Y_PROPOSITO[especieInicial][propositoInicial]?.[0] || 'Criollo / Mestizo'
+                        RAZAS_POR_ESPECIE_Y_PROPOSITO[especieInicial][propositoInicial]?.[0] ||
+                          'Criollo / Mestizo'
                       );
                     } else {
                       setValue('especie', '');
@@ -857,7 +930,6 @@ export default function GanadoPage() {
                   required
                 />
 
-                {/* Campos específicos de Bovinos: Propósito y Raza filtrada */}
                 {watchTipo === 'bovino' && (
                   <>
                     <Select
@@ -894,11 +966,9 @@ export default function GanadoPage() {
                         required
                       />
                     </div>
-
                   </>
                 )}
 
-                {/* Campos específicos de Porcinos: Propósito y Raza filtrada */}
                 {watchTipo === 'porcino' && (
                   <>
                     <Select
@@ -1051,16 +1121,22 @@ export default function GanadoPage() {
                   </>
                 )}
 
-                {watchTipo !== 'bovino' && watchTipo !== 'porcino' && watchTipo !== 'caprino' && watchTipo !== 'ovino' && !esTipoAvicola(watchTipo) && (
-                  <Input
-                    label="Raza"
-                    error={errors.raza?.message}
-                    {...register('raza')}
-                    placeholder="Ej: Dorper, Boer, etc."
-                    suggestions={Array.from(new Set(ganado.map((g) => g.raza).filter(Boolean) as string[]))}
-                    required
-                  />
-                )}
+                {watchTipo !== 'bovino' &&
+                  watchTipo !== 'porcino' &&
+                  watchTipo !== 'caprino' &&
+                  watchTipo !== 'ovino' &&
+                  !esTipoAvicola(watchTipo) && (
+                    <Input
+                      label="Raza"
+                      error={errors.raza?.message}
+                      {...register('raza')}
+                      placeholder="Ej: Dorper, Boer, etc."
+                      suggestions={Array.from(
+                        new Set(ganado.map((g) => g.raza).filter(Boolean) as string[])
+                      )}
+                      required
+                    />
+                  )}
 
                 <Input
                   label="Fecha de nacimiento del lote"
@@ -1110,61 +1186,73 @@ export default function GanadoPage() {
                     required
                   />
                 )}
-
               </div>
 
               <div>
-                  <label htmlFor="foto-animal" className="block text-sm font-medium text-gray-700 mb-1">
-                    Foto del lote
-                  </label>
-                  <input
-                    id="foto-animal"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={(event) => setSelectedPhoto(event.target.files?.[0] || null)}
-                    className="block w-full text-sm text-gray-700 file:mr-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:font-semibold file:text-emerald-700 hover:file:bg-emerald-100"
+                <label
+                  htmlFor="foto-animal"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                  Foto del lote
+                </label>
+                <input
+                  id="foto-animal"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => setSelectedPhoto(event.target.files?.[0] || null)}
+                  className="block w-full text-sm text-gray-700 file:mr-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:font-semibold file:text-emerald-700 hover:file:bg-emerald-100"
+                />
+                <p className="mt-1 text-xs text-gray-500">JPG, PNG o WebP; máximo 5 MB.</p>
+                {(photoPreviewUrl || editingPhotoUrl) && (
+                  <Image
+                    unoptimized
+                    width={144}
+                    height={144}
+                    src={photoPreviewUrl || editingPhotoUrl!}
+                    alt="Vista previa de la foto del lote"
+                    className="mt-3 h-36 w-36 rounded-lg border border-gray-200 object-cover"
                   />
-                  <p className="mt-1 text-xs text-gray-500">JPG, PNG o WebP; máximo 5 MB.</p>
-                  {(photoPreviewUrl || editingPhotoUrl) && (
-                    <Image
-                      unoptimized
-                      width={144}
-                      height={144}
-                      src={photoPreviewUrl || editingPhotoUrl!}
-                      alt="Vista previa de la foto del lote"
-                      className="mt-3 h-36 w-36 rounded-lg border border-gray-200 object-cover"
-                    />
-                  )}
+                )}
               </div>
 
-              {/* Alertas Biológicas Interactivas (Edad vs. Peso) */}
-              {editingAnimal && (
+              {editingAnimal &&
                 (evaluacionBiologicaForm.alertas.length > 0 ||
-                  ((esTipoAvicola(watchTipo) || watchTipo === 'caprino' || watchTipo === 'ovino') &&
+                  ((esTipoAvicola(watchTipo) ||
+                    watchTipo === 'caprino' ||
+                    watchTipo === 'ovino') &&
                     Boolean(evaluacionBiologicaForm.etapa))) && (
                   <div className="bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg space-y-1">
                     <div className="flex items-center space-x-2 text-amber-800 font-semibold text-sm">
                       <FiAlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0" />
                       <span>
-                        Control Biológico de Desarrollo ({evaluacionBiologicaForm.etapa ? `${evaluacionBiologicaForm.etapa} - ` : ''}{evaluacionBiologicaForm.edadMeses} meses de edad)
+                        Control Biológico de Desarrollo (
+                        {evaluacionBiologicaForm.etapa
+                          ? `${evaluacionBiologicaForm.etapa} - `
+                          : ''}
+                        {evaluacionBiologicaForm.edadMeses} meses de edad)
                       </span>
                     </div>
-                    {esTipoAvicola(watchTipo) && 'postura' in evaluacionBiologicaForm && evaluacionBiologicaForm.postura && (
-                      <p className="text-xs text-amber-700 pl-7">
-                        Etapa de postura: {evaluacionBiologicaForm.postura}
-                      </p>
-                    )}
+                    {esTipoAvicola(watchTipo) &&
+                      'postura' in evaluacionBiologicaForm &&
+                      evaluacionBiologicaForm.postura && (
+                        <p className="text-xs text-amber-700 pl-7">
+                          Etapa de postura: {evaluacionBiologicaForm.postura}
+                        </p>
+                      )}
                     {evaluacionBiologicaForm.alertas.map((alerta) => (
-                      <p key={`${alerta.tipo}-${alerta.mensaje}`} className="text-xs text-amber-700 pl-7">
+                      <p
+                        key={`${alerta.tipo}-${alerta.mensaje}`}
+                        className="text-xs text-amber-700 pl-7"
+                      >
                         {alerta.mensaje}
                       </p>
                     ))}
                     <p className="text-[11px] text-amber-600 pl-7 italic">
-                      (Nota: Estas alertas son advertencias orientativas para evitar inconsistencias de digitación y no bloquean el guardado).
+                      (Nota: Estas alertas son advertencias orientativas para evitar inconsistencias
+                      de digitación y no bloquean el guardado).
                     </p>
                   </div>
-                )
-              )}
+                )}
 
               <TextArea
                 label="Observaciones"
@@ -1183,8 +1271,6 @@ export default function GanadoPage() {
               </div>
             </form>
           </Modal>
-
-
         </div>
       </DashboardLayout>
     </ProtectedRoute>

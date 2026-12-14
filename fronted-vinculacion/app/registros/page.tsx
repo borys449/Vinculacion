@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -19,6 +19,7 @@ import {
 } from '@/services/registro.service';
 import { cultivoService } from '@/services/cultivo.service';
 import { ganadoService } from '@/services/ganado.service';
+import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
 import { registroContableSchema, RegistroContableSchemaType } from '@/schemas/registroContableSchema';
 import { FiPlus, FiEdit, FiTrash2, FiDollarSign, FiFilter, FiClock } from 'react-icons/fi';
 import { format } from 'date-fns';
@@ -26,12 +27,37 @@ import { format } from 'date-fns';
 export default function RegistrosPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const paramFincaId = searchParams.get('fincaId');
+
+  const resolverFincaId = useCallback((): number | null => {
+    if (paramFincaId) {
+      const parsed = Number(paramFincaId);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        setFincaActivaId(parsed);
+        return parsed;
+      }
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  }, [paramFincaId]);
+
+  const [fincaIdActual, setFincaIdActual] = useState<number | null>(() => {
+    if (paramFincaId && !Number.isNaN(Number(paramFincaId)) && Number(paramFincaId) > 0) {
+      return Number(paramFincaId);
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  });
+
+  useEffect(() => {
+    setFincaIdActual(resolverFincaId());
+  }, [resolverFincaId]);
 
   const isAdmin = user?.tipo === 'administrador';
   const isCultivos = user?.area === 'cultivos' || user?.area === 'agricultura';
   const isGanaderia = user?.area === 'ganaderia';
 
-  // Segmentación por área para administrador
   const [areaFiltro, setAreaFiltro] = useState<'global' | 'cultivos' | 'ganaderia'>('global');
 
   const activeArea: 'global' | 'cultivos' | 'ganaderia' = useMemo(() => {
@@ -40,7 +66,6 @@ export default function RegistrosPage() {
     return 'cultivos';
   }, [isAdmin, areaFiltro, isGanaderia]);
 
-  // Redirección de seguridad
   useEffect(() => {
     if (!authLoading) {
       if (!user) {
@@ -114,71 +139,91 @@ export default function RegistrosPage() {
     }
   }, [watchTipo, setValue, editingRegistro]);
 
-  const fetchData = async (targetArea: 'global' | 'cultivos' | 'ganaderia' = activeArea) => {
-    try {
-      setLoading(true);
-      const areaParam = targetArea === 'global' ? undefined : targetArea;
+  const fetchData = useCallback(
+    async (
+      targetArea: 'global' | 'cultivos' | 'ganaderia' = activeArea,
+      targetFincaId: number | null = fincaIdActual
+    ) => {
+      try {
+        setLoading(true);
+        const areaParam = targetArea === 'global' ? undefined : targetArea;
 
-      const [registrosRes, bitacoraRes, cultivosRes, ganadoRes, resumenRes] = await Promise.all([
-        registroService.getAll(areaParam).catch((err) => {
-          console.error('Error al cargar registros:', err);
-          return { success: false, data: [] };
-        }),
-        registroService.getBitacora(areaParam).catch((err) => {
-          console.error('Error al cargar bitácora:', err);
-          return { success: false, data: [] };
-        }),
-        isAdmin || isCultivos
-          ? cultivoService.getAll().catch(() => ({ success: false, data: [] }))
-          : Promise.resolve({ success: true, data: [] }),
-        isAdmin || isGanaderia
-          ? ganadoService.getAll().catch(() => ({ success: false, data: [] }))
-          : Promise.resolve({ success: true, data: [] }),
-        registroService.getResumenFinanciero(areaParam).catch(() => ({
-          success: false,
-          data: { ingresos: 0, costos: 0, balance: 0 },
-        })),
-      ]);
+        const [registrosRes, bitacoraRes, cultivosRes, ganadoRes, resumenRes] = await Promise.all([
+          (registroService.getAll as any)(areaParam, targetFincaId).catch((err: any) => {
+            console.error('Error al cargar registros:', err);
+            return { success: false, data: [] };
+          }),
+          (registroService.getBitacora as any)(areaParam, targetFincaId).catch((err: any) => {
+            console.error('Error al cargar bitácora:', err);
+            return { success: false, data: [] };
+          }),
+          isAdmin || isCultivos
+            ? cultivoService.getAll(undefined, targetFincaId).catch(() => ({ success: false, data: [] }))
+            : Promise.resolve({ success: true, data: [] }),
+          isAdmin || isGanaderia
+            ? ganadoService.getAll({ fincaId: targetFincaId }).catch(() => ({ success: false, data: [] }))
+            : Promise.resolve({ success: true, data: [] }),
+          (registroService.getResumenFinanciero as any)(areaParam, targetFincaId).catch(() => ({
+            success: false,
+            data: { ingresos: 0, costos: 0, balance: 0 },
+          })),
+        ]);
 
-      if (registrosRes && registrosRes.success) {
-        setRegistros(registrosRes.data || []);
+        if (registrosRes && registrosRes.success) {
+          setRegistros(registrosRes.data || []);
+        } else {
+          setRegistros([]);
+        }
+        if (bitacoraRes && bitacoraRes.success) {
+          setBitacora(bitacoraRes.data || []);
+        } else {
+          setBitacora([]);
+        }
+        if (resumenRes && resumenRes.success && resumenRes.data) {
+          setTotales({
+            ingresos: Number(resumenRes.data.ingresos || 0),
+            costos: Number(resumenRes.data.costos || 0),
+            balance: Number(resumenRes.data.balance || 0),
+          });
+        } else {
+          setTotales({ ingresos: 0, costos: 0, balance: 0 });
+        }
+        if (cultivosRes && cultivosRes.success) {
+          setCultivos(cultivosRes.data || []);
+        } else {
+          setCultivos([]);
+        }
+        if (ganadoRes && ganadoRes.success) {
+          setGanado(ganadoRes.data || []);
+        } else {
+          setGanado([]);
+        }
+      } catch (error) {
+        console.error('Error fetching data:', error);
+      } finally {
+        setLoading(false);
       }
-      if (bitacoraRes && bitacoraRes.success) {
-        setBitacora(bitacoraRes.data || []);
-      }
-      if (resumenRes && resumenRes.success && resumenRes.data) {
-        setTotales({
-          ingresos: Number(resumenRes.data.ingresos || 0),
-          costos: Number(resumenRes.data.costos || 0),
-          balance: Number(resumenRes.data.balance || 0),
-        });
-      }
-      if (cultivosRes && cultivosRes.success) setCultivos(cultivosRes.data || []);
-      if (ganadoRes && ganadoRes.success) setGanado(ganadoRes.data || []);
-    } catch (error) {
-      console.error('Error fetching data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [activeArea, fincaIdActual, isAdmin, isCultivos, isGanaderia]
+  );
 
   useEffect(() => {
     if (!authLoading && user) {
       if (isAdmin || isCultivos || isGanaderia) {
-        fetchData(activeArea);
+        void fetchData(activeArea, fincaIdActual);
       }
     }
-  }, [authLoading, user, activeArea]);
+  }, [authLoading, user, activeArea, fincaIdActual, isAdmin, isCultivos, isGanaderia, fetchData]);
 
   const onSubmit = async (data: RegistroContableSchemaType) => {
     try {
-      // Limpiar datos y autogenerar descripción con la categoría si viene vacía
       const cleanData: any = {
         tipo: data.tipo,
         categoria: data.categoria.trim(),
         descripcion: data.descripcion?.trim() || data.categoria.trim(),
         fecha: data.fecha,
         observaciones: data.observaciones?.trim() || '',
+        ...(fincaIdActual ? { fincaId: fincaIdActual } : {}),
       };
 
       if (data.cantidad && !isNaN(data.cantidad)) {
@@ -200,11 +245,11 @@ export default function RegistrosPage() {
       }
 
       if (editingRegistro) {
-        await registroService.update(editingRegistro.id, cleanData);
+        await (registroService.update as any)(editingRegistro.id, cleanData, fincaIdActual);
       } else {
-        await registroService.create(cleanData);
+        await (registroService.create as any)(cleanData, fincaIdActual);
       }
-      fetchData(activeArea);
+      await fetchData(activeArea, fincaIdActual);
       handleCloseModal();
     } catch (error: any) {
       console.error('Error saving registro:', error);
@@ -215,8 +260,8 @@ export default function RegistrosPage() {
   const handleDelete = async (id: number) => {
     if (confirm('¿Está seguro de eliminar este registro?')) {
       try {
-        await registroService.delete(id);
-        fetchData(activeArea);
+        await (registroService.delete as any)(id, fincaIdActual);
+        await fetchData(activeArea, fincaIdActual);
       } catch (error) {
         console.error('Error deleting registro:', error);
       }
@@ -264,10 +309,13 @@ export default function RegistrosPage() {
 
   const bitacoraFiltrada = useMemo(() => {
     if (!Array.isArray(bitacora)) return [];
-    if (activeArea === 'global') return bitacora;
 
     return bitacora.filter((item) => {
       if (!item) return false;
+      if (fincaIdActual && item.fincaId && Number(item.fincaId) !== Number(fincaIdActual)) {
+        return false;
+      }
+      if (activeArea === 'global') return true;
       const desc = (item.descripcion || '').toLowerCase();
       const loteTipo = item.lote?.tipo;
 
@@ -293,7 +341,7 @@ export default function RegistrosPage() {
 
       return true;
     });
-  }, [bitacora, activeArea]);
+  }, [bitacora, activeArea, fincaIdActual]);
 
   const columns = [
     {
@@ -312,17 +360,13 @@ export default function RegistrosPage() {
       key: 'costo',
       label: 'Costo',
       render: (value?: number) =>
-        value !== undefined && value !== null
-          ? `$${Number(value).toFixed(2)}`
-          : '-',
+        value !== undefined && value !== null ? `$${Number(value).toFixed(2)}` : '-',
     },
     {
       key: 'ingresos',
       label: 'Ingresos',
       render: (value?: number) =>
-        value !== undefined && value !== null
-          ? `$${Number(value).toFixed(2)}`
-          : '-',
+        value !== undefined && value !== null ? `$${Number(value).toFixed(2)}` : '-',
     },
     {
       key: 'acciones',
@@ -367,9 +411,7 @@ export default function RegistrosPage() {
         <span className="font-medium text-gray-800">
           {value?.nombre || 'Sistema'}
           {value?.tipo && (
-            <span className="ml-1 text-[10px] text-gray-500 uppercase">
-              ({value.tipo})
-            </span>
+            <span className="ml-1 text-[10px] text-gray-500 uppercase">({value.tipo})</span>
           )}
         </span>
       ),
@@ -390,10 +432,18 @@ export default function RegistrosPage() {
       label: 'Impacto',
       render: (_: any, row: any) => {
         if (Number(row.ingresos) > 0) {
-          return <span className="text-green-600 font-semibold">+${Number(row.ingresos).toFixed(2)}</span>;
+          return (
+            <span className="text-green-600 font-semibold">
+              +${Number(row.ingresos).toFixed(2)}
+            </span>
+          );
         }
         if (Number(row.costo) > 0) {
-          return <span className="text-red-600 font-semibold">-${Number(row.costo).toFixed(2)}</span>;
+          return (
+            <span className="text-red-600 font-semibold">
+              -${Number(row.costo).toFixed(2)}
+            </span>
+          );
         }
         return <span className="text-gray-400 text-xs">Operativo</span>;
       },
@@ -434,14 +484,10 @@ export default function RegistrosPage() {
   const getAreaLabel = () => {
     if (activeArea === 'cultivos') return 'Cultivos';
     if (activeArea === 'ganaderia') return 'Ganadería';
-    return 'Global (Todo el Sistema)';
+    return 'Global (Finca Activa)';
   };
 
-  if (
-    authLoading ||
-    !user ||
-    (!isAdmin && !isCultivos && !isGanaderia)
-  ) {
+  if (authLoading || !user || (!isAdmin && !isCultivos && !isGanaderia)) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gray-50">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>
@@ -570,7 +616,6 @@ export default function RegistrosPage() {
             </div>
           </div>
 
-          {/* Pestañas de Navegación: Contables vs Bitácora */}
           <div className="flex border-b border-gray-200 gap-4">
             <button
               type="button"
@@ -599,7 +644,11 @@ export default function RegistrosPage() {
           </div>
 
           <Card
-            title={vistaActiva === 'contables' ? 'Listado de Registros Contables' : 'Bitácora de Actividades y Trazabilidad'}
+            title={
+              vistaActiva === 'contables'
+                ? 'Listado de Registros Contables'
+                : 'Bitácora de Actividades y Trazabilidad'
+            }
             subtitle={
               vistaActiva === 'contables'
                 ? `Visualizando ${registros.length} registros financieros para ${getAreaLabel()}`
@@ -627,7 +676,8 @@ export default function RegistrosPage() {
                       onClick={() => setVistaActiva('bitacora')}
                       className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-purple-700 bg-purple-50 rounded-lg hover:bg-purple-100 transition"
                     >
-                      <FiClock /> Ver {bitacoraFiltrada.length} eventos en la Bitácora de Actividades →
+                      <FiClock /> Ver {bitacoraFiltrada.length} eventos en la Bitácora de
+                      Actividades →
                     </button>
                   )}
                 </div>
@@ -665,7 +715,9 @@ export default function RegistrosPage() {
                 error={errors.categoria?.message}
                 placeholder="Ej: Fertilizante, Alimento, Vacunas, etc."
                 {...register('categoria')}
-                suggestions={Array.from(new Set(registros.map((r) => r.categoria).filter(Boolean)))}
+                suggestions={Array.from(
+                  new Set(registros.map((r) => r.categoria).filter(Boolean))
+                )}
                 required
               />
 

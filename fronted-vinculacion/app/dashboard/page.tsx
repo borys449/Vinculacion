@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { StatCard } from '@/components/ui/Card';
 import { cultivoService } from '@/services/cultivo.service';
 import { ganadoService } from '@/services/ganado.service';
 import { registroService } from '@/services/registro.service';
+import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
 import { GiCorn, GiCow } from 'react-icons/gi';
 import {
   FiFileText,
@@ -21,6 +23,32 @@ import { useAuth } from '@/context/AuthContext';
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const searchParams = useSearchParams();
+  const paramFincaId = searchParams.get('fincaId');
+
+  const resolverFincaId = useCallback((): number | null => {
+    if (paramFincaId) {
+      const parsed = Number(paramFincaId);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        setFincaActivaId(parsed);
+        return parsed;
+      }
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  }, [paramFincaId]);
+
+  const [fincaIdActual, setFincaIdActual] = useState<number | null>(() => {
+    if (paramFincaId && !Number.isNaN(Number(paramFincaId)) && Number(paramFincaId) > 0) {
+      return Number(paramFincaId);
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  });
+
+  useEffect(() => {
+    setFincaIdActual(resolverFincaId());
+  }, [resolverFincaId]);
 
   // Estados para segmentación de área
   const isAdmin = user?.tipo === 'administrador';
@@ -50,107 +78,117 @@ export default function DashboardPage() {
   const [mesSeleccionado, setMesSeleccionado] = useState('');
   const [loadingHistorial, setLoadingHistorial] = useState(false);
 
-  const fetchDashboardData = async (targetArea: 'global' | 'cultivos' | 'ganaderia') => {
-    try {
-      setLoading(true);
-      const areaParam = targetArea === 'global' ? undefined : targetArea;
+  const fetchDashboardData = useCallback(
+    async (
+      targetArea: 'global' | 'cultivos' | 'ganaderia',
+      targetFincaId: number | null = fincaIdActual
+    ) => {
+      try {
+        setLoading(true);
+        const areaParam = targetArea === 'global' ? undefined : targetArea;
 
-      const [cultivosRes, ganadoRes, registrosRes, resumenRes, statsDashboardRes] =
-        await Promise.all([
-          targetArea === 'global' || targetArea === 'cultivos'
-            ? cultivoService.getAll().catch(() => ({ count: 0, data: [] }))
-            : Promise.resolve({ count: 0, data: [] }),
-          targetArea === 'global' || targetArea === 'ganaderia'
-            ? ganadoService.getAll().catch(() => ({ count: 0, data: [] }))
-            : Promise.resolve({ count: 0, data: [] }),
-          registroService.getAll(areaParam).catch(() => ({ success: false, count: 0, data: [] })),
-          registroService.getResumenFinanciero(areaParam).catch(() => ({
-            success: false,
-            data: { ingresos: 0, costos: 0, balance: 0 },
-          })),
-          registroService.getDashboardStats(areaParam).catch(() => ({
-            success: false,
-            data: { actividadReciente: [], datosGraficoTendencias: [] },
-          })),
-        ]);
+        const [cultivosRes, ganadoRes, registrosRes, resumenRes, statsDashboardRes] =
+          await Promise.all([
+            targetArea === 'global' || targetArea === 'cultivos'
+              ? cultivoService.getAll(undefined, targetFincaId).catch(() => ({ count: 0, data: [] }))
+              : Promise.resolve({ count: 0, data: [] }),
+            targetArea === 'global' || targetArea === 'ganaderia'
+              ? ganadoService.getAll({ fincaId: targetFincaId }).catch(() => ({ count: 0, data: [] }))
+              : Promise.resolve({ count: 0, data: [] }),
+            (registroService.getAll as any)(areaParam, targetFincaId).catch(() => ({
+              success: false,
+              count: 0,
+              data: [],
+            })),
+            (registroService.getResumenFinanciero as any)(areaParam, targetFincaId).catch(() => ({
+              success: false,
+              data: { ingresos: 0, costos: 0, balance: 0 },
+            })),
+            (registroService.getDashboardStats as any)(areaParam, targetFincaId).catch(() => ({
+              success: false,
+              data: { actividadReciente: [], datosGraficoTendencias: [] },
+            })),
+          ]);
 
-      const totalIngresos =
-        resumenRes?.success && resumenRes?.data
-          ? Number(resumenRes.data.ingresos || 0)
-          : 0;
-      const totalCostos =
-        resumenRes?.success && resumenRes?.data
-          ? Number(resumenRes.data.costos || 0)
-          : 0;
+        const totalIngresos =
+          resumenRes?.success && resumenRes?.data
+            ? Number(resumenRes.data.ingresos || 0)
+            : 0;
+        const totalCostos =
+          resumenRes?.success && resumenRes?.data
+            ? Number(resumenRes.data.costos || 0)
+            : 0;
 
-      const totalCultivos =
-        targetArea === 'ganaderia'
-          ? 0
-          : cultivosRes?.count !== undefined
-          ? Number(cultivosRes.count)
-          : Array.isArray(cultivosRes?.data)
-          ? cultivosRes.data.length
-          : 0;
+        const totalCultivos =
+          targetArea === 'ganaderia'
+            ? 0
+            : cultivosRes?.count !== undefined
+            ? Number(cultivosRes.count)
+            : Array.isArray(cultivosRes?.data)
+            ? cultivosRes.data.length
+            : 0;
 
-      const totalGanado =
-        targetArea === 'cultivos'
-          ? 0
-          : ganadoRes?.count !== undefined
-          ? Number(ganadoRes.count)
-          : Array.isArray(ganadoRes?.data)
-          ? ganadoRes.data.length
-          : 0;
+        const totalGanado =
+          targetArea === 'cultivos'
+            ? 0
+            : ganadoRes?.count !== undefined
+            ? Number(ganadoRes.count)
+            : Array.isArray(ganadoRes?.data)
+            ? ganadoRes.data.length
+            : 0;
 
-      const totalRegistros =
-        registrosRes?.count !== undefined
-          ? Number(registrosRes.count)
-          : Array.isArray(registrosRes?.data)
-          ? registrosRes.data.length
-          : 0;
+        const totalRegistros =
+          registrosRes?.count !== undefined
+            ? Number(registrosRes.count)
+            : Array.isArray(registrosRes?.data)
+            ? registrosRes.data.length
+            : 0;
 
-      setStats({
-        cultivos: totalCultivos,
-        ganado: totalGanado,
-        registros: totalRegistros,
-        ingresos: totalIngresos,
-        costos: totalCostos,
-      });
+        setStats({
+          cultivos: totalCultivos,
+          ganado: totalGanado,
+          registros: totalRegistros,
+          ingresos: totalIngresos,
+          costos: totalCostos,
+        });
 
-      if (statsDashboardRes && statsDashboardRes.success && statsDashboardRes.data) {
-        setActividadReciente(statsDashboardRes.data.actividadReciente || []);
-        setDatosTendencias(statsDashboardRes.data.datosGraficoTendencias || []);
-      } else {
-        setActividadReciente([]);
-        setDatosTendencias([]);
+        if (statsDashboardRes && statsDashboardRes.success && statsDashboardRes.data) {
+          setActividadReciente(statsDashboardRes.data.actividadReciente || []);
+          setDatosTendencias(statsDashboardRes.data.datosGraficoTendencias || []);
+        } else {
+          setActividadReciente([]);
+          setDatosTendencias([]);
+        }
+      } catch (error) {
+        console.error('Error fetching dashboard data:', error);
+      } finally {
+        setLoading(false);
       }
-    } catch (error) {
-      console.error('Error fetching dashboard data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [fincaIdActual]
+  );
 
   useEffect(() => {
     if (user) {
-      fetchDashboardData(activeArea);
+      void fetchDashboardData(activeArea, fincaIdActual);
     }
-  }, [user, activeArea]);
+  }, [user, activeArea, fincaIdActual, fetchDashboardData]);
 
   const abrirModalBitacora = async () => {
     setShowModalBitacora(true);
-    // Pre-cargar de inmediato con la actividad reciente visible en el dashboard para asegurar visualización instantánea
     if (actividadReciente && actividadReciente.length > 0) {
       setHistorialCompleto(actividadReciente);
     }
     setLoadingHistorial(true);
     try {
       const areaParam = activeArea === 'global' ? undefined : activeArea;
-      // Consultamos la bitácora completa sin filtrar auditorías
-      const res = await registroService.getBitacora(areaParam);
+      const res = await (registroService.getBitacora as any)(areaParam, fincaIdActual);
       if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
         setHistorialCompleto(res.data);
       } else if (actividadReciente.length > 0) {
         setHistorialCompleto(actividadReciente);
+      } else {
+        setHistorialCompleto([]);
       }
     } catch (error) {
       console.error('Error al cargar historial completo:', error);
@@ -169,42 +207,48 @@ export default function DashboardPage() {
     100
   );
 
-  const filtrarPorRamaArea = (item: any) => {
-    if (!item) return false;
-    if (activeArea === 'global') return true;
-    const desc = (item.descripcion || '').toLowerCase();
-    const loteTipo = item.lote?.tipo;
+  const filtrarPorRamaArea = useCallback(
+    (item: any) => {
+      if (!item) return false;
+      if (fincaIdActual && item.fincaId && Number(item.fincaId) !== Number(fincaIdActual)) {
+        return false;
+      }
+      if (activeArea === 'global') return true;
+      const desc = (item.descripcion || '').toLowerCase();
+      const loteTipo = item.lote?.tipo;
 
-    if (item.tipo === 'lote' || item.loteId || item.lote) {
+      if (item.tipo === 'lote' || item.loteId || item.lote) {
+        if (activeArea === 'cultivos') {
+          if (loteTipo === 'ganaderia') return false;
+          if (desc.includes('ganaderia') || desc.includes('ganadería')) return false;
+          return true;
+        }
+        if (activeArea === 'ganaderia') {
+          if (loteTipo === 'agricultura') return false;
+          if (desc.includes('agricultura') || desc.includes('cultivo')) return false;
+          return true;
+        }
+      }
+
       if (activeArea === 'cultivos') {
-        if (loteTipo === 'ganaderia') return false;
-        if (desc.includes('ganaderia') || desc.includes('ganadería')) return false;
-        return true;
+        if (item.ganadoId || item.tipo === 'ganado' || item.tipo === 'leche') return false;
       }
       if (activeArea === 'ganaderia') {
-        if (loteTipo === 'agricultura') return false;
-        if (desc.includes('agricultura') || desc.includes('cultivo')) return false;
-        return true;
+        if (item.cultivoId || item.tipo === 'cultivo') return false;
       }
-    }
-
-    if (activeArea === 'cultivos') {
-      if (item.ganadoId || item.tipo === 'ganado' || item.tipo === 'leche') return false;
-    }
-    if (activeArea === 'ganaderia') {
-      if (item.cultivoId || item.tipo === 'cultivo') return false;
-    }
-    return true;
-  };
+      return true;
+    },
+    [activeArea, fincaIdActual]
+  );
 
   const actividadRecienteFiltrada = useMemo(() => {
     return (actividadReciente || []).filter(filtrarPorRamaArea);
-  }, [actividadReciente, activeArea]);
+  }, [actividadReciente, filtrarPorRamaArea]);
 
   const getAreaLabel = () => {
     if (activeArea === 'cultivos') return 'Cultivos';
     if (activeArea === 'ganaderia') return 'Ganadería';
-    return 'Global (Todo el Sistema)';
+    return 'Global (Finca Activa)';
   };
 
   const obtenerIniciales = (nombre?: string) => {

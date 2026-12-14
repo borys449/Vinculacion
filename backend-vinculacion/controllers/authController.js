@@ -29,7 +29,6 @@ exports.registro = async (req, res) => {
       cedula,
       email,
       telefono,
-      area,
       tipo,
       password,
       confirmPassword,
@@ -57,15 +56,16 @@ exports.registro = async (req, res) => {
       });
     }
 
-    // Regla de seguridad y multi-tenancy: Quitar autorregistro público de operadores. Solo Administrador.
+    // Regla de seguridad y multi-tenancy: Solo Administrador en registro público
     if (tipo && tipo !== 'administrador') {
       return res.status(403).json({
         success: false,
-        message: 'El registro público está habilitado exclusivamente para Administradores de Finca. Los operadores (agricultores y ganaderos) deben ser registrados internamente por su Administrador.',
+        message:
+          'El registro público está habilitado exclusivamente para Administradores. Los operadores (agricultores y ganaderos) deben ser registrados internamente por su Administrador.',
       });
     }
 
-    // Crear usuario administrador
+    // Crear usuario administrador sin finca preasignada (las creará en /fincas)
     const usuario = await Usuario.create({
       nombre,
       cedula,
@@ -74,33 +74,13 @@ exports.registro = async (req, res) => {
       area: 'administracion',
       tipo: 'administrador',
       password,
+      fincaId: null,
     });
-
-    // Crear finca propia para el nuevo Administrador
-    let finca = null;
-    if (Finca && typeof Finca.create === 'function') {
-      try {
-        const nombreFinca = (req.body.nombreFinca && typeof req.body.nombreFinca === 'string' && req.body.nombreFinca.trim()) 
-          ? req.body.nombreFinca.trim() 
-          : `Finca de ${nombre}`;
-
-        finca = await Finca.create({
-          nombre: nombreFinca,
-          poligonoPerimetro: null,
-          propietarioId: usuario.id,
-        });
-        if (typeof usuario.update === 'function') {
-          await usuario.update({ fincaId: finca.id });
-        }
-      } catch (fincaErr) {
-        console.warn('Aviso: No se pudo auto-crear la finca:', fincaErr.message);
-      }
-    }
 
     // Generar token
     const token = generarToken(usuario.id);
 
-    // 🍪 Inyectar la cookie en la respuesta HTTP
+    // Inyectar la cookie en la respuesta HTTP
     res.cookie('token', token, cookieOptions);
 
     const dataRes = {
@@ -109,11 +89,9 @@ exports.registro = async (req, res) => {
       email: usuario.email,
       tipo: usuario.tipo,
       area: usuario.area,
+      fincaId: null,
+      finca: null,
     };
-    if (usuario.fincaId !== undefined || finca) {
-      dataRes.fincaId = usuario.fincaId || finca?.id;
-      dataRes.finca = finca ? { id: finca.id, nombre: finca.nombre, poligonoPerimetro: finca.poligonoPerimetro } : null;
-    }
 
     return res.status(201).json({
       success: true,

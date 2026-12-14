@@ -151,18 +151,28 @@ export const fincaService = {
     return response.data;
   },
 
-  // Lotes
-  getLotes: async () => {
-    const response = await api.get('/lotes');
+  // Lotes (asociados a fincaId si se indica)
+  getLotes: async (fincaId?: number | string) => {
+    const response = await api.get('/lotes', {
+      params: fincaId ? { fincaId } : undefined,
+    });
     return response.data;
   },
 
-  crearLote: async (data: {
-    nombre: string;
-    tipo: 'agricultura' | 'ganaderia';
-    geometria: any;
-  }) => {
-    const response = await api.post('/lotes', data);
+  crearLote: async (
+    data: {
+      nombre: string;
+      tipo: 'agricultura' | 'ganaderia';
+      geometria: any;
+      fincaId?: number | string;
+    },
+    fincaId?: number | string
+  ) => {
+    const targetFincaId = fincaId ?? data.fincaId;
+    const response = await api.post('/lotes', {
+      ...data,
+      ...(targetFincaId ? { fincaId: Number(targetFincaId) } : {}),
+    });
     return response.data;
   },
 

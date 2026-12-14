@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
+import { useSearchParams } from 'next/navigation';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import Card from '@/components/ui/Card';
 import { fincaService, Finca, Lote } from '@/services/finca.service';
-import { useAuth } from '@/context/AuthContext';
+import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
 
 const MapaFinca = dynamic(() => import('@/components/map/MapaFinca'), {
   ssr: false,
@@ -18,62 +19,103 @@ const MapaFinca = dynamic(() => import('@/components/map/MapaFinca'), {
 });
 
 export default function ConfigurarMapaPage() {
-  const { user } = useAuth();
+  const searchParams = useSearchParams();
+  const paramFincaId = searchParams.get('fincaId');
+
   const [finca, setFinca] = useState<Finca | null>(null);
   const [lotes, setLotes] = useState<Lote[]>([]);
   const [loading, setLoading] = useState(true);
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
 
-  const cargarDatos = async () => {
+  const resolverFincaId = useCallback((): number | null => {
+    if (paramFincaId) {
+      const parsed = Number(paramFincaId);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        setFincaActivaId(parsed);
+        return parsed;
+      }
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  }, [paramFincaId]);
+
+  const cargarDatos = useCallback(async () => {
+    const targetId = resolverFincaId();
     try {
       setLoading(true);
-      const resFinca = await fincaService.getMiFinca();
-      if (resFinca.success) {
+      setMensaje(null);
+      setFinca(null);
+      setLotes([]);
+
+      const resFinca = targetId
+        ? await (fincaService as any).getFincaById?.(targetId) ??
+          await (fincaService.getMiFinca as any)(targetId)
+        : await fincaService.getMiFinca();
+
+      if (resFinca?.success && resFinca.data) {
         setFinca(resFinca.data);
+        if (resFinca.data.id) {
+          setFincaActivaId(resFinca.data.id);
+        }
       }
-      const resLotes = await fincaService.getLotes();
-      if (resLotes.success) {
+
+      const fincaIdParaLotes = resFinca?.data?.id ?? targetId;
+      const resLotes = fincaIdParaLotes
+        ? await (fincaService.getLotes as any)(fincaIdParaLotes)
+        : await fincaService.getLotes();
+
+      if (resLotes?.success && Array.isArray(resLotes.data)) {
         setLotes(resLotes.data);
       }
     } catch (err: any) {
       console.error('Error cargando datos de la finca:', err);
+      setMensaje({
+        tipo: 'error',
+        texto: err?.response?.data?.message || 'No se pudieron cargar los datos cartográficos de la finca',
+      });
     } finally {
       setLoading(false);
     }
-  };
+  }, [resolverFincaId]);
 
   useEffect(() => {
     cargarDatos();
-  }, []);
+  }, [cargarDatos]);
 
   const handleGuardarPerimetro = async (geometria: any) => {
+    const targetId = finca?.id ?? resolverFincaId();
     try {
       setMensaje(null);
-      const res = await fincaService.actualizarPerimetro(geometria);
-      if (res.success) {
-        setFinca(res.data);
+      const res = await (fincaService.actualizarPerimetro as any)(geometria, targetId);
+      if (res?.success) {
+        setFinca(res.data ?? (prev => (prev ? { ...prev, poligonoPerimetro: geometria } : prev)));
         setMensaje({ tipo: 'ok', texto: 'Perímetro general de la finca guardado exitosamente.' });
       }
     } catch (err: any) {
       setMensaje({
         tipo: 'error',
-        texto: err.response?.data?.message || 'Error al guardar el perímetro de la finca'
+        texto: err?.response?.data?.message || 'Error al guardar el perímetro de la finca',
       });
     }
   };
 
-  const handleCrearLote = async (data: { nombre: string; tipo: 'agricultura' | 'ganaderia'; geometria: any }) => {
+  const handleCrearLote = async (data: {
+    nombre: string;
+    tipo: 'agricultura' | 'ganaderia';
+    geometria: any;
+  }) => {
+    const targetId = finca?.id ?? resolverFincaId();
     try {
       setMensaje(null);
-      const res = await fincaService.crearLote(data);
-      if (res.success) {
+      const res = await (fincaService.crearLote as any)(data, targetId);
+      if (res?.success && res.data) {
         setLotes((prev) => [...prev, res.data]);
         setMensaje({ tipo: 'ok', texto: `Lote '${data.nombre}' (${data.tipo}) creado exitosamente.` });
       }
     } catch (err: any) {
       setMensaje({
         tipo: 'error',
-        texto: err.response?.data?.message || 'Error al crear el lote'
+        texto: err?.response?.data?.message || 'Error al crear el lote',
       });
     }
   };
@@ -82,37 +124,38 @@ export default function ConfigurarMapaPage() {
     try {
       setMensaje(null);
       const res = await fincaService.actualizarLote(id, data);
-      if (res.success) {
+      if (res?.success && res.data) {
         setLotes((prev) => prev.map((l) => (l.id === id ? res.data : l)));
         setMensaje({ tipo: 'ok', texto: `Lote '${res.data.nombre}' actualizado exitosamente.` });
       }
     } catch (err: any) {
       setMensaje({
         tipo: 'error',
-        texto: err.response?.data?.message || 'Error al actualizar el lote'
+        texto: err?.response?.data?.message || 'Error al actualizar el lote',
       });
     }
   };
 
   const handleEliminarMapaCompleto = async () => {
+    const targetId = finca?.id ?? resolverFincaId();
     try {
       setMensaje(null);
-      const res = await fincaService.eliminarMapaCompleto();
-      if (res.success) {
+      const res = await (fincaService.eliminarMapaCompleto as any)(targetId);
+      if (res?.success) {
         setFinca((prev) => (prev ? { ...prev, poligonoPerimetro: null } : null));
         setLotes([]);
-        if (finca?.id) {
-          localStorage.removeItem(`finca_principal_bounds_${finca.id}`);
+        if (targetId) {
+          localStorage.removeItem(`finca_principal_bounds_${targetId}`);
         }
         setMensaje({
           tipo: 'ok',
-          texto: 'Mapa completo y lotes eliminados con éxito. Ahora puedes trazar la finca desde cero.'
+          texto: 'Mapa completo y lotes eliminados con éxito. Ahora puedes trazar la finca desde cero.',
         });
       }
     } catch (err: any) {
       setMensaje({
         tipo: 'error',
-        texto: err.response?.data?.message || 'Error al reiniciar el mapa de la finca'
+        texto: err?.response?.data?.message || 'Error al reiniciar el mapa de la finca',
       });
     }
   };
@@ -126,7 +169,7 @@ export default function ConfigurarMapaPage() {
     } catch (err: any) {
       setMensaje({
         tipo: 'error',
-        texto: err.response?.data?.message || 'Error al eliminar el lote'
+        texto: err?.response?.data?.message || 'Error al eliminar el lote',
       });
     }
   };
@@ -155,11 +198,12 @@ export default function ConfigurarMapaPage() {
               </div>
             )}
 
-            {!loading && (
+            {!loading && finca && (
               <MapaFinca
-                fincaId={finca ? String(finca.id) : ''}
-                nombreFinca={finca?.nombre || 'Finca Lodana'}
-                perimetroInicial={finca?.poligonoPerimetro}
+                key={`mapa-finca-${finca.id}`}
+                fincaId={String(finca.id)}
+                nombreFinca={finca.nombre}
+                perimetroInicial={finca.poligonoPerimetro}
                 lotesExistentes={lotes as any}
                 onGuardarPerimetro={handleGuardarPerimetro}
                 onCrearLote={handleCrearLote}
@@ -169,10 +213,11 @@ export default function ConfigurarMapaPage() {
             )}
           </Card>
 
-          {/* Listado de Lotes Actuales */}
           <Card title="Sub-lotes Registrados" subtitle="Visibilidad cruzada de lotes agrícolas y ganaderos">
             {lotes.length === 0 ? (
-              <p className="text-xs text-gray-500 py-4 text-center">No hay lotes registrados aún. Usa la herramienta del mapa para dibujar un lote.</p>
+              <p className="text-xs text-gray-500 py-4 text-center">
+                No hay lotes registrados aún. Usa la herramienta del mapa para dibujar un lote.
+              </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {lotes.map((lote) => (
@@ -198,12 +243,14 @@ export default function ConfigurarMapaPage() {
                         </span>
                       </div>
                       <p className="text-xs text-gray-600">
-                        Creado por: <span className="font-semibold">{lote.creadoPor?.nombre || 'Usuario'}</span>
+                        Creado por:{' '}
+                        <span className="font-semibold">{lote.creadoPor?.nombre || 'Usuario'}</span>
                       </p>
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-gray-200/60 flex justify-end">
                       <button
+                        type="button"
                         onClick={() => handleEliminarLote(lote.id)}
                         className="text-xs text-red-600 hover:text-red-800 font-medium"
                       >

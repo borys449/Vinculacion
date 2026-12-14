@@ -29,6 +29,7 @@ export interface Registro {
   cultivoId?: number;
   ganadoId?: number;
   loteId?: number;
+  fincaId?: number;
   registradoPorId: number;
   registradoPor?: any;
   cultivo?: any;
@@ -51,56 +52,97 @@ export type RegistroFormData = Omit<
   | 'fechaRegistro'
 >;
 
+const construirConfigFinca = (fincaId?: number | null, paramsExtra: Record<string, any> = {}) => {
+  const params: Record<string, any> = { ...paramsExtra };
+  const headers: Record<string, string> = {};
+
+  if (fincaId !== undefined && fincaId !== null && Number(fincaId) > 0) {
+    params.fincaId = Number(fincaId);
+    headers['x-finca-id'] = String(Number(fincaId));
+  }
+
+  return { params, headers };
+};
+
 export const registroService = {
-  getAll: async (area?: string, operativos?: boolean) => {
-    const params: any = {};
-    if (area) params.area = area;
-    if (operativos === false) params.operativos = 'false';
-    const response = await api.get('/registros', { params });
+  getAll: async (area?: string, fincaId?: number | null, operativos?: boolean) => {
+    const paramsExtra: Record<string, any> = {};
+    if (area) paramsExtra.area = area;
+    if (operativos === false) paramsExtra.operativos = 'false';
+
+    const { params, headers } = construirConfigFinca(fincaId, paramsExtra);
+    const response = await api.get('/registros', { params, headers });
     return response.data;
   },
 
-  getBitacora: async (area?: string) => {
-    const response = await api.get('/registros', {
-      params: {
-        ...(area ? { area } : {}),
-        operativos: 'false',
-      },
-    });
+  getBitacora: async (area?: string, fincaId?: number | null) => {
+    const paramsExtra: Record<string, any> = { operativos: 'false' };
+    if (area) paramsExtra.area = area;
+
+    const { params, headers } = construirConfigFinca(fincaId, paramsExtra);
+    const response = await api.get('/registros', { params, headers });
     return response.data;
   },
 
-  getResumenFinanciero: async (area?: string) => {
-    const response = await api.get('/registros/resumen-financiero', {
-      params: area ? { area } : {},
-    });
+  getResumenFinanciero: async (area?: string, fincaId?: number | null) => {
+    const paramsExtra: Record<string, any> = {};
+    if (area) paramsExtra.area = area;
+
+    const { params, headers } = construirConfigFinca(fincaId, paramsExtra);
+    const response = await api.get('/registros/resumen-financiero', { params, headers });
     return response.data;
   },
 
-  getDashboardStats: async (area?: string) => {
-    const response = await api.get('/registros/dashboard-stats', {
-      params: area ? { area } : {},
-    });
+  getDashboardStats: async (area?: string, fincaId?: number | null) => {
+    const paramsExtra: Record<string, any> = {};
+    if (area) paramsExtra.area = area;
+
+    const { params, headers } = construirConfigFinca(fincaId, paramsExtra);
+    const response = await api.get('/registros/dashboard-stats', { params, headers });
     return response.data;
   },
 
-  getById: async (id: number) => {
-    const response = await api.get(`/registros/${id}`);
+  getById: async (id: number, fincaId?: number | null) => {
+    const { params, headers } = construirConfigFinca(fincaId);
+    const response = await api.get(`/registros/${id}`, { params, headers });
     return response.data;
   },
 
-  create: async (data: RegistroFormData) => {
-    const response = await api.post('/registros', data);
+  create: async (data: RegistroFormData, fincaId?: number | null) => {
+    const fincaResuelta =
+      fincaId !== undefined && fincaId !== null && Number(fincaId) > 0
+        ? Number(fincaId)
+        : (data as any)?.fincaId;
+
+    const payload: any = {
+      ...data,
+      ...(fincaResuelta ? { fincaId: Number(fincaResuelta) } : {}),
+    };
+
+    const { params, headers } = construirConfigFinca(fincaResuelta);
+    const response = await api.post('/registros', payload, { params, headers });
     return response.data;
   },
 
-  update: async (id: number, data: Partial<RegistroFormData>) => {
-    const response = await api.put(`/registros/${id}`, data);
+  update: async (id: number, data: Partial<RegistroFormData>, fincaId?: number | null) => {
+    const fincaResuelta =
+      fincaId !== undefined && fincaId !== null && Number(fincaId) > 0
+        ? Number(fincaId)
+        : (data as any)?.fincaId;
+
+    const payload: any = {
+      ...data,
+      ...(fincaResuelta ? { fincaId: Number(fincaResuelta) } : {}),
+    };
+
+    const { params, headers } = construirConfigFinca(fincaResuelta);
+    const response = await api.put(`/registros/${id}`, payload, { params, headers });
     return response.data;
   },
 
-  delete: async (id: number) => {
-    const response = await api.delete(`/registros/${id}`);
+  delete: async (id: number, fincaId?: number | null) => {
+    const { params, headers } = construirConfigFinca(fincaId);
+    const response = await api.delete(`/registros/${id}`, { params, headers });
     return response.data;
   },
 };

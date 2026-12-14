@@ -155,9 +155,6 @@ function LeafletDrawControl({
 
 /**
  * Editor Interactivo en Tiempo Real de Vértices y Puntos Medios (+)
- * - Redibuja el polígono EN VIVO durante el arrastre de cualquier punto
- * - Provee marcadores con el signo '+' en los puntos medios para agregar nuevos vértices fácilmente
- * - Permite eliminar puntos haciendo clic secundario o clic en el vértice
  */
 interface RealtimePolygonEditorProps {
   editandoTarget: { tipo: 'finca' | 'lote'; id?: string | number; coords: Coordinate[] } | null;
@@ -179,7 +176,6 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
   const polyLayerRef = useRef<L.Polygon | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
 
-  // Re-dibujar polígono y marcadores interactivos en tiempo real
   useEffect(() => {
     if (!editandoTarget || currentLatLngs.length < 3) {
       if (layerGroupRef.current) {
@@ -195,7 +191,6 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
     const group = layerGroupRef.current;
     group.clearLayers();
 
-    // 1. Polígono con bordes y relleno dinámico
     const poly = L.polygon(currentLatLngs, {
       color: '#3b82f6',
       weight: 3.5,
@@ -206,14 +201,12 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
     group.addLayer(poly);
     polyLayerRef.current = poly;
 
-    // Número de vértices reales (excluyendo el punto repetido final si existe)
     const pts =
       currentLatLngs[0][0] === currentLatLngs[currentLatLngs.length - 1][0] &&
       currentLatLngs[0][1] === currentLatLngs[currentLatLngs.length - 1][1]
         ? currentLatLngs.slice(0, currentLatLngs.length - 1)
         : currentLatLngs;
 
-    // 2. Marcadores en cada vértice arrastrable en tiempo real
     pts.forEach((pt, index) => {
       const vertexIcon = L.divIcon({
         className: 'custom-vertex-handle',
@@ -228,13 +221,11 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
         zIndexOffset: 1000,
       });
 
-      // Actualización en tiempo real durante el arrastre (LIVE 60fps)
       marker.on('drag', (e: any) => {
         const newPos: [number, number] = [e.latlng.lat, e.latlng.lng];
         const updated = [...currentLatLngs];
         updated[index] = newPos;
 
-        // Si es el primer vértice, sincronizar también el punto de cierre
         if (index === 0 && updated.length > 2) {
           updated[updated.length - 1] = newPos;
         }
@@ -242,7 +233,6 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
         poly.setLatLngs(updated);
       });
 
-      // Confirmar cambio de coordenadas al soltar el vértice
       marker.on('dragend', (e: any) => {
         const newPos: [number, number] = [e.latlng.lat, e.latlng.lng];
         const updated = [...currentLatLngs];
@@ -255,7 +245,6 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
         onUpdateCoords(toGeoJsonCoords(updated));
       });
 
-      // Opción de eliminar vértice con clic si hay más de 3 vértices
       marker.on('contextmenu', () => {
         if (pts.length > 3) {
           const updated = pts.filter((_, i) => i !== index);
@@ -274,7 +263,6 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
 
       group.addLayer(marker);
 
-      // 3. Marcador de punto medio (+) para agregar nuevos vértices fácilmente
       const nextIndex = (index + 1) % pts.length;
       const nextPt = pts[nextIndex];
       const midPoint: [number, number] = [(pt[0] + nextPt[0]) / 2, (pt[1] + nextPt[1]) / 2];
@@ -292,7 +280,6 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
         zIndexOffset: 500,
       });
 
-      // Al hacer clic en el '+', se inserta el nuevo vértice
       midMarker.on('click', () => {
         const newPts = [...pts];
         newPts.splice(index + 1, 0, midPoint);
@@ -301,7 +288,6 @@ function RealtimePolygonEditor({ editandoTarget, onUpdateCoords }: RealtimePolyg
         onUpdateCoords(toGeoJsonCoords(newPts));
       });
 
-      // Al arrastrar el '+', se convierte directamente en un nuevo vértice dinámico
       midMarker.on('drag', (e: any) => {
         const newPos: [number, number] = [e.latlng.lat, e.latlng.lng];
         const previewPts = [...pts];
@@ -357,15 +343,17 @@ function MapViewController({
       const bounds = L.latLngBounds([bbox.minLat, bbox.minLng], [bbox.maxLat, bbox.maxLng]);
       map.flyToBounds(bounds, { padding: [50, 50], duration: 1.2, maxZoom: 16 });
     } else {
-      const guardado = localStorage.getItem(`finca_principal_bounds_${fincaId}`);
-      if (guardado) {
-        try {
-          const bbox = JSON.parse(guardado);
-          const bounds = L.latLngBounds([bbox.minLat, bbox.minLng], [bbox.maxLat, bbox.maxLng]);
-          map.flyToBounds(bounds, { padding: [50, 50], duration: 1.2, maxZoom: 16 });
-          return;
-        } catch (e) {
-          console.error(e);
+      if (fincaId) {
+        const guardado = localStorage.getItem(`finca_principal_bounds_${fincaId}`);
+        if (guardado) {
+          try {
+            const bbox = JSON.parse(guardado);
+            const bounds = L.latLngBounds([bbox.minLat, bbox.minLng], [bbox.maxLat, bbox.maxLng]);
+            map.flyToBounds(bounds, { padding: [50, 50], duration: 1.2, maxZoom: 16 });
+            return;
+          } catch (e) {
+            console.error(e);
+          }
         }
       }
       map.flyTo([-1.1608, -80.3888], 15, { duration: 1.2 });
@@ -383,7 +371,9 @@ function MapViewController({
       const bbox = calculateBoundingBox(perimetroCoords);
       const bounds = L.latLngBounds([bbox.minLat, bbox.minLng], [bbox.maxLat, bbox.maxLng]);
       map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
-      localStorage.setItem(`finca_principal_bounds_${fincaId}`, JSON.stringify(bbox));
+      if (fincaId) {
+        localStorage.setItem(`finca_principal_bounds_${fincaId}`, JSON.stringify(bbox));
+      }
     }
   }, [map, perimetroCoords, fincaId]);
 
@@ -432,7 +422,6 @@ export default function MapaFinca({
   const [tipoLote, setTipoLote] = useState<'agricultura' | 'ganaderia'>('agricultura');
   const [nombreLote, setNombreLote] = useState('');
 
-  // Polígono activo en modificación en tiempo real
   const [editandoTarget, setEditandoTarget] = useState<{
     tipo: 'finca' | 'lote';
     id?: string | number;
@@ -445,7 +434,6 @@ export default function MapaFinca({
 
   const [triggerIrAFinca, setTriggerIrAFinca] = useState(0);
 
-  // Archivo importado KML / KMZ
   const [archivoImportado, setArchivoImportado] = useState<{
     nombre: string;
     poligonos: ImportedPolygon[];
@@ -490,7 +478,6 @@ export default function MapaFinca({
     setFueAdaptado(false);
   };
 
-  // Iniciar modificación en tiempo real del perímetro
   const iniciarModificarPerimetro = () => {
     if (!perimetroCoords || perimetroCoords.length < 3) {
       alert('Primero debes trazar y guardar el perímetro de la finca para poder modificarlo.');
@@ -512,7 +499,6 @@ export default function MapaFinca({
     });
   };
 
-  // Iniciar modificación en tiempo real de un lote
   const iniciarModificarLote = (lote: any) => {
     const coords = extractPolygonCoordinates(lote.geometria);
     if (!coords) return;
@@ -534,7 +520,6 @@ export default function MapaFinca({
     });
   };
 
-  // Actualización de coordenadas vivas
   const handleUpdateCoords = (coords: Coordinate[]) => {
     const geoJson = {
       type: 'Feature',
@@ -547,7 +532,6 @@ export default function MapaFinca({
     setGeometriaPendiente(geoJson);
   };
 
-  // Guardar cambios del polígono modificado
   const confirmarGuardado = () => {
     if (!geometriaPendiente) {
       alert('Dibuja o modifica un polígono antes de guardar.');
@@ -589,7 +573,6 @@ export default function MapaFinca({
     setModoAccion('finca');
   };
 
-  // Requisito: Borrar mapa completo con confirmación mediante el icono en la esquina del mapa
   const handleEliminarMapaCompleto = () => {
     const confirmado = window.confirm(
       '¿Está seguro de eliminar el mapa completo de la finca?\n\n' +
@@ -708,7 +691,6 @@ export default function MapaFinca({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Selector de modo */}
           <div className="flex bg-gray-100 p-1 rounded-lg border border-gray-200">
             <button
               onClick={() => {
@@ -752,7 +734,6 @@ export default function MapaFinca({
             )}
           </div>
 
-          {/* Importar KML / KMZ */}
           <label className="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 cursor-pointer flex items-center gap-1 shadow-sm transition">
             <span>📥 {cargandoArchivo ? 'Cargando...' : 'Importar KML/KMZ'}</span>
             <input
@@ -764,7 +745,6 @@ export default function MapaFinca({
             />
           </label>
 
-          {/* Exportar KML */}
           <button
             onClick={handleExportarKML}
             title="Exportar mapa y lotes a formato Google Earth KML"
@@ -847,7 +827,6 @@ export default function MapaFinca({
 
       {/* Contenedor del Mapa Satelital */}
       <div className="h-[550px] w-full rounded-xl overflow-hidden shadow-md border border-gray-200 relative z-0">
-        {/* Esquina Superior Izquierda: Botón "Ir a mi finca" + Icono Papelera para Borrar Mapa */}
         <div className="absolute top-4 left-14 z-[1000] flex items-center gap-2">
           <button
             onClick={() => setTriggerIrAFinca((prev) => prev + 1)}
@@ -858,7 +837,6 @@ export default function MapaFinca({
             <span>Ir a mi finca</span>
           </button>
 
-          {/* Requisito: Icono de papelera en la esquina para borrar mapa con confirmación */}
           {perimetroCoords && (
             <button
               onClick={handleEliminarMapaCompleto}
@@ -870,7 +848,6 @@ export default function MapaFinca({
           )}
         </div>
 
-        {/* Esquina Inferior Derecha: Cápsula discreta para quitar archivo KML/XML importado */}
         {archivoImportado && (
           <div className="absolute bottom-4 right-4 z-[1000] flex items-center bg-cyan-950/90 hover:bg-cyan-950 text-white text-xs px-3 py-1.5 rounded-lg shadow-lg border border-cyan-400/40 backdrop-blur-sm gap-2">
             <span className="font-mono text-[11px] truncate max-w-[180px]">
@@ -886,9 +863,8 @@ export default function MapaFinca({
           </div>
         )}
 
-        {/* Etiqueta estética limpia en esquina inferior izquierda */}
         <div className="absolute bottom-4 left-4 z-[1000] bg-black/70 text-white text-[11px] px-3 py-1 rounded-md pointer-events-none backdrop-blur-xs shadow">
-          🛰️ Lodana, Manabí
+          🛰️ {nombreFinca}
         </div>
 
         <MapContainer
@@ -897,19 +873,16 @@ export default function MapaFinca({
           scrollWheelZoom={true}
           style={{ height: '100%', width: '100%' }}
         >
-          {/* Capa 1: Satelital de alta resolución (Esri World Imagery) */}
           <TileLayer
             attribution='&copy; <a href="https://www.esri.com/">Esri</a>'
             url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
           />
 
-          {/* Capa 2: Referencias geográficas, cantones y ciudades (Manta, Montecristi, Portoviejo, etc.) */}
           <TileLayer
             attribution='&copy; <a href="https://www.esri.com/">Esri Labels</a>'
             url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
           />
 
-          {/* Perímetro guardado de la finca (oculto si se está editando activamente para evitar duplicados) */}
           {perimetroCoords && !(editandoTarget && editandoTarget.tipo === 'finca') && (
             <Polygon
               positions={toLeafletLatLngs(perimetroCoords)}
@@ -939,7 +912,6 @@ export default function MapaFinca({
             </Polygon>
           )}
 
-          {/* Lotes existentes de agricultura y ganadería */}
           {lotesExistentes.map((lote) => {
             if (editandoTarget && editandoTarget.tipo === 'lote' && editandoTarget.id === lote.id) {
               return null;
@@ -976,7 +948,6 @@ export default function MapaFinca({
             );
           })}
 
-          {/* Polígonos de Archivo KML/KMZ Importado sobrepuestos sobre el mapa base */}
           {archivoImportado?.poligonos.map((poly, idx) => (
             <Polygon
               key={`kml-${idx}`}
@@ -1022,13 +993,11 @@ export default function MapaFinca({
             </Polygon>
           ))}
 
-          {/* Editor de Vértices y Puntos Medios (+) en Tiempo Real */}
           <RealtimePolygonEditor
             editandoTarget={editandoTarget}
             onUpdateCoords={handleUpdateCoords}
           />
 
-          {/* Controlador de vistas */}
           <MapViewController
             fincaId={fincaId}
             perimetroCoords={perimetroCoords}
@@ -1036,7 +1005,6 @@ export default function MapaFinca({
             poligonosImportadosCoords={poligonosImportadosCoords}
           />
 
-          {/* Control de dibujo */}
           <LeafletDrawControl
             modoAccion={modoAccion}
             tipoLote={tipoLote}

@@ -1,26 +1,43 @@
 const { Registro, Usuario, Cultivo, Ganado, Lote } = require('../models');
 const { Op } = require('sequelize');
 
-// Función auxiliar para construir el filtro estricto por área y multi-tenancy (fincaId)
-const construirFiltroArea = (usuario, areaParam, soloFinancierosUOperativos = true) => {
+const resolverFincaId = (req) => {
+  const desdeReq =
+    req?.query?.fincaId ??
+    req?.body?.fincaId ??
+    req?.headers?.['x-finca-id'];
+  if (desdeReq !== undefined && desdeReq !== null && String(desdeReq).trim() !== '') {
+    const parsed = Number(desdeReq);
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return req?.usuario && req.usuario.fincaId ? Number(req.usuario.fincaId) : null;
+};
+
+const construirFiltroArea = (req, areaParam, soloFinancierosUOperativos = true) => {
+  const usuario = req?.usuario;
+  const fincaId = resolverFincaId(req);
   let baseFiltro = {};
 
   const normalizarArea = (a) => (a === 'agricultura' ? 'cultivos' : a);
 
   if (!usuario) {
+    if (fincaId) {
+      baseFiltro.fincaId = fincaId;
+    }
     const areaNorm = normalizarArea(areaParam);
     if (areaNorm === 'cultivos' || areaNorm === 'ganaderia') {
-      baseFiltro = obtenerReglasPorArea(areaNorm, soloFinancierosUOperativos);
+      baseFiltro = {
+        ...baseFiltro,
+        ...obtenerReglasPorArea(areaNorm, soloFinancierosUOperativos),
+      };
     }
   } else {
-    if (usuario.fincaId) {
-      baseFiltro.fincaId = usuario.fincaId;
+    if (fincaId) {
+      baseFiltro.fincaId = fincaId;
     }
 
     let areaTarget = null;
     if (usuario.tipo !== 'administrador') {
-      // Si estamos en la bitácora completa (soloFinancierosUOperativos = false), los trabajadores
-      // pueden ver las actualizaciones y actividades de su área y las generales de la finca
       areaTarget = normalizarArea(usuario.area);
     } else if (areaParam && areaParam !== 'global' && areaParam !== 'todos') {
       areaTarget = normalizarArea(areaParam);
@@ -29,27 +46,34 @@ const construirFiltroArea = (usuario, areaParam, soloFinancierosUOperativos = tr
     if (areaTarget === 'cultivos' || areaTarget === 'ganaderia') {
       baseFiltro = {
         ...baseFiltro,
-        ...obtenerReglasPorArea(areaTarget, soloFinancierosUOperativos)
+        ...obtenerReglasPorArea(areaTarget, soloFinancierosUOperativos),
       };
     }
   }
 
-  // Filtrado estricto para excluir eventos de auditoría y actualizaciones automáticas solo en asientos financieros
   if (soloFinancierosUOperativos) {
     return {
       [Op.and]: [
         baseFiltro,
         {
           categoria: {
-            [Op.notIn]: ['Actualización', 'Creación de Animal', 'Creación de Cultivo', 'Creación de Lote', 'Actualización de Lote', 'Eliminación de Lote', 'Actualización de Perímetro']
-          }
+            [Op.notIn]: [
+              'Actualización',
+              'Creación de Animal',
+              'Creación de Cultivo',
+              'Creación de Lote',
+              'Actualización de Lote',
+              'Eliminación de Lote',
+              'Actualización de Perímetro',
+            ],
+          },
         },
         {
           descripcion: {
-            [Op.notLike]: '%Actualizó:%'
-          }
-        }
-      ]
+            [Op.notLike]: '%Actualizó:%',
+          },
+        },
+      ],
     };
   }
 
@@ -59,7 +83,6 @@ const construirFiltroArea = (usuario, areaParam, soloFinancierosUOperativos = tr
 const obtenerReglasPorArea = (area, soloFinancierosUOperativos = true) => {
   if (area === 'cultivos') {
     if (!soloFinancierosUOperativos) {
-      // En la bitácora: el trabajador de agricultura ve cultivos y lotes EXCLUSIVAMENTE de agricultura
       return {
         [Op.and]: [
           { ganadoId: null },
@@ -72,13 +95,17 @@ const obtenerReglasPorArea = (area, soloFinancierosUOperativos = true) => {
               {
                 [Op.and]: [
                   { tipo: 'lote' },
-                  { descripcion: { [Op.like]: '%agricultura%' } }
-                ]
+                  { descripcion: { [Op.like]: '%agricultura%' } },
+                ],
               },
-              { categoria: { [Op.in]: ['Actualización de Perímetro', 'Creación de Cultivo', 'Actualización'] } }
-            ]
-          }
-        ]
+              {
+                categoria: {
+                  [Op.in]: ['Actualización de Perímetro', 'Creación de Cultivo', 'Actualización'],
+                },
+              },
+            ],
+          },
+        ],
       };
     }
     return {
@@ -86,18 +113,14 @@ const obtenerReglasPorArea = (area, soloFinancierosUOperativos = true) => {
         { ganadoId: null },
         { tipo: { [Op.notIn]: ['ganado', 'leche'] } },
         {
-          [Op.or]: [
-            { cultivoId: { [Op.not]: null } },
-            { tipo: 'cultivo' }
-          ]
-        }
-      ]
+          [Op.or]: [{ cultivoId: { [Op.not]: null } }, { tipo: 'cultivo' }],
+        },
+      ],
     };
   }
 
   if (area === 'ganaderia') {
     if (!soloFinancierosUOperativos) {
-      // En la bitácora: el trabajador de ganadería ve ganado y lotes EXCLUSIVAMENTE de ganadería
       return {
         [Op.and]: [
           { cultivoId: null },
@@ -110,13 +133,17 @@ const obtenerReglasPorArea = (area, soloFinancierosUOperativos = true) => {
               {
                 [Op.and]: [
                   { tipo: 'lote' },
-                  { descripcion: { [Op.like]: '%ganaderia%' } }
-                ]
+                  { descripcion: { [Op.like]: '%ganaderia%' } },
+                ],
               },
-              { categoria: { [Op.in]: ['Actualización de Perímetro', 'Creación de Animal', 'Actualización'] } }
-            ]
-          }
-        ]
+              {
+                categoria: {
+                  [Op.in]: ['Actualización de Perímetro', 'Creación de Animal', 'Actualización'],
+                },
+              },
+            ],
+          },
+        ],
       };
     }
     return {
@@ -124,12 +151,9 @@ const obtenerReglasPorArea = (area, soloFinancierosUOperativos = true) => {
         { cultivoId: null },
         { tipo: { [Op.ne]: 'cultivo' } },
         {
-          [Op.or]: [
-            { ganadoId: { [Op.not]: null } },
-            { tipo: { [Op.in]: ['ganado', 'leche'] } }
-          ]
-        }
-      ]
+          [Op.or]: [{ ganadoId: { [Op.not]: null } }, { tipo: { [Op.in]: ['ganado', 'leche'] } }],
+        },
+      ],
     };
   }
 
@@ -138,9 +162,14 @@ const obtenerReglasPorArea = (area, soloFinancierosUOperativos = true) => {
 
 const obtenerIncludeRegistros = () => {
   const inc = [
-    { model: Usuario, as: 'registradoPor', attributes: ['id', 'nombre', 'tipo', 'area'], required: false },
+    {
+      model: Usuario,
+      as: 'registradoPor',
+      attributes: ['id', 'nombre', 'tipo', 'area'],
+      required: false,
+    },
     { model: Cultivo, as: 'cultivo', attributes: ['id', 'nombre'], required: false },
-    { model: Ganado, as: 'ganado', attributes: ['id', 'identificacion'], required: false }
+    { model: Ganado, as: 'ganado', attributes: ['id', 'identificacion'], required: false },
   ];
   if (Lote) {
     inc.push({ model: Lote, as: 'lote', attributes: ['id', 'nombre', 'tipo'], required: false });
@@ -148,37 +177,38 @@ const obtenerIncludeRegistros = () => {
   return inc;
 };
 
-// @desc    Obtener todos los registros (Registros financieros limpios)
-// @route   GET /api/registros
-// @access  Private
 exports.obtenerRegistros = async (req, res) => {
   try {
     const soloOperativos = req.query.operativos !== 'false';
-    const donde = construirFiltroArea(req.usuario, req.query.area, soloOperativos);
+    const donde = construirFiltroArea(req, req.query.area, soloOperativos);
 
     const registros = await Registro.findAll({
       where: donde,
       include: obtenerIncludeRegistros(),
-      order: [['fecha', 'DESC']]
+      order: [['fecha', 'DESC']],
     });
 
     res.status(200).json({
       success: true,
       count: registros.length,
-      data: registros
+      data: registros,
     });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Obtener un registro por ID
-// @route   GET /api/registros/:id
-// @access  Private
 exports.obtenerRegistro = async (req, res) => {
   try {
-    const registro = await Registro.findByPk(req.params.id, {
-      include: obtenerIncludeRegistros()
+    const fincaId = resolverFincaId(req);
+    const donde = { id: req.params.id };
+    if (fincaId) {
+      donde.fincaId = fincaId;
+    }
+
+    const registro = await Registro.findOne({
+      where: donde,
+      include: obtenerIncludeRegistros(),
     });
 
     if (!registro) {
@@ -191,15 +221,13 @@ exports.obtenerRegistro = async (req, res) => {
   }
 };
 
-// @desc    Crear un nuevo registro garantizando respuesta exitosa
-// @route   POST /api/registros
-// @access  Private
 exports.crearRegistro = async (req, res) => {
   try {
+    const fincaId = resolverFincaId(req);
     let datosCreacion = {
       ...req.body,
       registradoPorId: req.usuario.id,
-      ...(req.usuario && req.usuario.fincaId ? { fincaId: req.usuario.fincaId } : {})
+      ...(fincaId ? { fincaId } : {}),
     };
 
     if (req.usuario && req.usuario.tipo !== 'administrador') {
@@ -223,30 +251,39 @@ exports.crearRegistro = async (req, res) => {
   }
 };
 
-// @desc    Actualizar un registro
-// @route   PUT /api/registros/:id
-// @access  Private
 exports.actualizarRegistro = async (req, res) => {
   try {
-    const registro = await Registro.findByPk(req.params.id);
+    const fincaId = resolverFincaId(req);
+    const donde = { id: req.params.id };
+    if (fincaId) {
+      donde.fincaId = fincaId;
+    }
+
+    const registro = await Registro.findOne({ where: donde });
 
     if (!registro) {
       return res.status(404).json({ success: false, message: 'Registro no encontrado' });
     }
 
-    await registro.update(req.body);
+    const payloadUpdate = { ...req.body };
+    delete payloadUpdate.fincaId;
+
+    await registro.update(payloadUpdate);
     res.status(200).json({ success: true, data: registro });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Eliminar un registro
-// @route   DELETE /api/registros/:id
-// @access  Private
 exports.eliminarRegistro = async (req, res) => {
   try {
-    const registro = await Registro.findByPk(req.params.id);
+    const fincaId = resolverFincaId(req);
+    const donde = { id: req.params.id };
+    if (fincaId) {
+      donde.fincaId = fincaId;
+    }
+
+    const registro = await Registro.findOne({ where: donde });
 
     if (!registro) {
       return res.status(404).json({ success: false, message: 'Registro no encontrado' });
@@ -259,12 +296,9 @@ exports.eliminarRegistro = async (req, res) => {
   }
 };
 
-// @desc    Obtener resumen financiero
-// @route   GET /api/registros/resumen-financiero
-// @access  Private
 exports.obtenerResumenFinanciero = async (req, res) => {
   try {
-    const donde = construirFiltroArea(req?.usuario, req?.query?.area, true);
+    const donde = construirFiltroArea(req, req?.query?.area, true);
 
     let ingresos = 0;
     let costos = 0;
@@ -274,11 +308,11 @@ exports.obtenerResumenFinanciero = async (req, res) => {
       try {
         const registros = await Registro.findAll({
           where: donde,
-          attributes: ['ingresos', 'costo']
+          attributes: ['ingresos', 'costo'],
         });
         if (Array.isArray(registros)) {
           consultoFindAll = true;
-          registros.forEach(r => {
+          registros.forEach((r) => {
             ingresos += Number(r.ingresos || 0);
             costos += Number(r.costo || 0);
           });
@@ -302,27 +336,24 @@ exports.obtenerResumenFinanciero = async (req, res) => {
       data: {
         ingresos,
         costos,
-        balance
-      }
+        balance,
+      },
     });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }
 };
 
-// @desc    Obtener datos agregados para el Dashboard
-// @route   GET /api/registros/dashboard-stats
-// @access  Private
 exports.obtenerDatosDashboard = async (req, res) => {
   try {
-    const donde = construirFiltroArea(req?.usuario, req?.query?.area, false);
-    const dondeFinanciero = construirFiltroArea(req?.usuario, req?.query?.area, true);
+    const donde = construirFiltroArea(req, req?.query?.area, false);
+    const dondeFinanciero = construirFiltroArea(req, req?.query?.area, true);
 
     const actividadReciente = await Registro.findAll({
       where: donde,
       include: obtenerIncludeRegistros(),
       order: [['fecha', 'DESC']],
-      limit: 5
+      limit: 5,
     });
 
     const fechaActual = new Date();
@@ -335,8 +366,8 @@ exports.obtenerDatosDashboard = async (req, res) => {
     const registrosHistoricos = await Registro.findAll({
       where: {
         ...dondeFinanciero,
-        fecha: { [Op.between]: [inicioPeriodo, finPeriodo] }
-      }
+        fecha: { [Op.between]: [inicioPeriodo, finPeriodo] },
+      },
     });
 
     const datosGraficoTendencias = [];
@@ -350,7 +381,7 @@ exports.obtenerDatosDashboard = async (req, res) => {
       let ingresosMes = 0;
       let costosMes = 0;
 
-      registrosHistoricos.forEach(reg => {
+      registrosHistoricos.forEach((reg) => {
         const f = new Date(reg.fecha);
         if (f.getFullYear() === anio && f.getMonth() === mes) {
           ingresosMes += Number(reg.ingresos || 0);
@@ -361,7 +392,7 @@ exports.obtenerDatosDashboard = async (req, res) => {
       datosGraficoTendencias.push({
         mes: nombreMes,
         ingresos: ingresosMes.toFixed(2),
-        costos: costosMes.toFixed(2)
+        costos: costosMes.toFixed(2),
       });
     }
 
@@ -369,8 +400,8 @@ exports.obtenerDatosDashboard = async (req, res) => {
       success: true,
       data: {
         actividadReciente,
-        datosGraficoTendencias
-      }
+        datosGraficoTendencias,
+      },
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
