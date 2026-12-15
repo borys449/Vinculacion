@@ -12,6 +12,9 @@ const MovimientoFinanciero = require('./MovimientoFinanciero');
 const DetalleMovimiento = require('./DetalleMovimiento');
 const AsignacionFinanciera = require('./AsignacionFinanciera');
 const EventoProduccion = require('./EventoProduccion');
+const ProductoInventario = require('./ProductoInventario');
+const MovimientoInventario = require('./MovimientoInventario');
+const DetalleInventario = require('./DetalleInventario');
 const { sequelize } = require('../config/database');
 
 // Relaciones Finca - Usuario
@@ -110,6 +113,26 @@ EventoProduccion.belongsTo(Ganado, { foreignKey: 'ganadoId', as: 'animal' });
 Usuario.hasMany(EventoProduccion, { foreignKey: 'registradoPorId', as: 'eventosProduccionRegistrados' });
 EventoProduccion.belongsTo(Usuario, { foreignKey: 'registradoPorId', as: 'registradoPor' });
 
+// Inventarios de insumos y productos obtenidos en la finca.
+Finca.hasMany(ProductoInventario, { foreignKey: 'fincaId', as: 'productosInventario' });
+ProductoInventario.belongsTo(Finca, { foreignKey: 'fincaId', as: 'finca' });
+Finca.hasMany(MovimientoInventario, { foreignKey: 'fincaId', as: 'movimientosInventario' });
+MovimientoInventario.belongsTo(Finca, { foreignKey: 'fincaId', as: 'finca' });
+Usuario.hasMany(MovimientoInventario, { foreignKey: 'registradoPorId', as: 'movimientosInventarioRegistrados' });
+MovimientoInventario.belongsTo(Usuario, { foreignKey: 'registradoPorId', as: 'registradoPor' });
+MovimientoInventario.hasMany(DetalleInventario, { foreignKey: 'movimientoId', as: 'detalles' });
+DetalleInventario.belongsTo(MovimientoInventario, { foreignKey: 'movimientoId', as: 'movimiento' });
+ProductoInventario.hasMany(DetalleInventario, { foreignKey: 'productoInventarioId', as: 'movimientos' });
+DetalleInventario.belongsTo(ProductoInventario, { foreignKey: 'productoInventarioId', as: 'productoInventario' });
+Registro.hasMany(DetalleInventario, { foreignKey: 'registroProduccionId', as: 'ventasInventario' });
+DetalleInventario.belongsTo(Registro, { foreignKey: 'registroProduccionId', as: 'registroProduccion' });
+Ganado.hasMany(DetalleInventario, { foreignKey: 'ganadoId', as: 'ventasInventario' });
+DetalleInventario.belongsTo(Ganado, { foreignKey: 'ganadoId', as: 'animalVendido' });
+Cultivo.hasMany(DetalleInventario, { foreignKey: 'cultivoDestinoId', as: 'consumosInventario' });
+DetalleInventario.belongsTo(Cultivo, { foreignKey: 'cultivoDestinoId', as: 'cultivoDestino' });
+Ganado.hasMany(DetalleInventario, { foreignKey: 'ganadoDestinoId', as: 'consumosInventario' });
+DetalleInventario.belongsTo(Ganado, { foreignKey: 'ganadoDestinoId', as: 'animalDestino' });
+
 module.exports = {
   sequelize,
   Usuario,
@@ -125,5 +148,8 @@ module.exports = {
   MovimientoFinanciero,
   DetalleMovimiento,
   AsignacionFinanciera,
-  EventoProduccion
+  EventoProduccion,
+  ProductoInventario,
+  MovimientoInventario,
+  DetalleInventario
 };

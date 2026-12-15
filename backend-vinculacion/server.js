@@ -84,6 +84,7 @@ app.use('/api/cultivos', require('./routes/cultivos'));
 app.use('/api/ganado', require('./routes/ganado'));
 app.use('/api/registros', require('./routes/registros'));
 app.use('/api/contabilidad', require('./routes/contabilidad'));
+app.use('/api/inventario', require('./routes/inventario'));
 app.use('/api/fincas', require('./routes/fincas'));
 app.use('/api/lotes', require('./routes/lotes'));
 
