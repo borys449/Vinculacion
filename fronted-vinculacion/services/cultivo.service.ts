@@ -1,4 +1,5 @@
 import api from '@/lib/axios';
+import { getFincaActivaId } from '@/utils/fincaActiva';
 
 export interface Cultivo {
   id: number;
@@ -8,6 +9,7 @@ export interface Cultivo {
   unidad: 'metros' | 'hectareas' | 'kilometros';
   ubicacion: string;
   loteId?: number;
+  fincaId?: number;
   fechaSiembra: string;
   fechaCosechaEstimada?: string | null;
   estado: 'siembra' | 'crecimiento' | 'floracion' | 'cosecha' | 'completado';
@@ -24,31 +26,52 @@ export type CultivoFormData = Omit<
 >;
 
 export const cultivoService = {
-  // 👈 Modificado para aceptar la query de búsqueda opcional
-  getAll: async (search?: string) => {
+  getAll: async (search?: string, fincaId?: number | string | null) => {
+    const activeFincaId = fincaId ?? getFincaActivaId();
     const response = await api.get('/cultivos', {
-      params: search ? { search } : {},
+      params: {
+        ...(search ? { search } : {}),
+        ...(activeFincaId ? { fincaId: Number(activeFincaId) } : {}),
+      },
     });
     return response.data;
   },
 
-  getById: async (id: number) => {
-    const response = await api.get(`/cultivos/${id}`);
+  getById: async (id: number, fincaId?: number | string | null) => {
+    const activeFincaId = fincaId ?? getFincaActivaId();
+    const response = await api.get(`/cultivos/${id}`, {
+      params: activeFincaId ? { fincaId: Number(activeFincaId) } : undefined,
+    });
     return response.data;
   },
 
-  create: async (data: CultivoFormData) => {
-    const response = await api.post('/cultivos', data);
+  create: async (data: CultivoFormData, fincaId?: number | string | null) => {
+    const activeFincaId = fincaId ?? data.fincaId ?? getFincaActivaId();
+    const response = await api.post('/cultivos', {
+      ...data,
+      ...(activeFincaId ? { fincaId: Number(activeFincaId) } : {}),
+    });
     return response.data;
   },
 
-  update: async (id: number, data: Partial<CultivoFormData>) => {
-    const response = await api.put(`/cultivos/${id}`, data);
+  update: async (
+    id: number,
+    data: Partial<CultivoFormData>,
+    fincaId?: number | string | null
+  ) => {
+    const activeFincaId = fincaId ?? data.fincaId ?? getFincaActivaId();
+    const response = await api.put(`/cultivos/${id}`, {
+      ...data,
+      ...(activeFincaId ? { fincaId: Number(activeFincaId) } : {}),
+    });
     return response.data;
   },
 
-  delete: async (id: number) => {
-    const response = await api.delete(`/cultivos/${id}`);
+  delete: async (id: number, fincaId?: number | string | null) => {
+    const activeFincaId = fincaId ?? getFincaActivaId();
+    const response = await api.delete(`/cultivos/${id}`, {
+      params: activeFincaId ? { fincaId: Number(activeFincaId) } : undefined,
+    });
     return response.data;
   },
 };

@@ -14,6 +14,7 @@ import {
   RegistroData,
   Usuario,
 } from '@/services/auth.service';
+import { clearFincaActivaId } from '@/utils/fincaActiva';
 
 interface AuthContextType {
   user: Usuario | null;
@@ -33,28 +34,35 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const router = useRouter();
 
   useEffect(() => {
-    // Verificar si hay un usuario guardado en localStorage
     const checkAuth = async () => {
-      const token = localStorage.getItem('token');
       const savedUser = localStorage.getItem('user');
 
-      if (token && savedUser) {
+      if (savedUser) {
         try {
           setUser(JSON.parse(savedUser));
-          // Opcionalmente, verificar el token con el backend
-          const response = await authService.getMe();
-          if (response.success) {
-            setUser(response.data);
-            localStorage.setItem('user', JSON.stringify(response.data));
-          }
-        } catch (error) {
-          console.error('Error verificando autenticación:', error);
+        } catch {
+          localStorage.removeItem('user');
+        }
+      }
+
+      try {
+        const response = await authService.getMe();
+        if (response?.success && response.data) {
+          setUser(response.data);
+          localStorage.setItem('user', JSON.stringify(response.data));
+        } else if (!savedUser) {
+          setUser(null);
+        }
+      } catch (error: any) {
+        const status = error?.response?.status;
+        if (status === 401) {
           localStorage.removeItem('token');
           localStorage.removeItem('user');
           setUser(null);
         }
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     };
 
     checkAuth();
@@ -64,10 +72,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     try {
       const response = await authService.login(data);
       if (response.success) {
-        localStorage.setItem('token', response.token);
+        if (response.token) {
+          localStorage.setItem('token', response.token);
+        }
         localStorage.setItem('user', JSON.stringify(response.data));
         setUser(response.data);
-        router.push('/dashboard');
+        router.replace('/fincas');
       }
     } catch (error: any) {
       throw new Error(
@@ -80,10 +90,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     try {
       const response = await authService.registro(data);
       if (response.success) {
-        localStorage.setItem('token', response.token);
+        if (response.token) {
+          localStorage.setItem('token', response.token);
+        }
         localStorage.setItem('user', JSON.stringify(response.data));
         setUser(response.data);
-        router.push('/dashboard');
+        router.replace('/fincas');
       }
     } catch (error: any) {
       throw new Error(
@@ -94,8 +106,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const logout = () => {
     authService.logout();
+    clearFincaActivaId();
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
     setUser(null);
-    router.push('/login');
+    router.replace('/login');
   };
 
   const value = {
