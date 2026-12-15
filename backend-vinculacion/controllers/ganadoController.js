@@ -6,9 +6,19 @@ const {
   getAnimalPhotoPath,
   deleteAnimalPhoto,
 } = require('../utils/animalPhoto');
-const {
-  validarRangosBiologicos,
-} = require('../utils/ganaderiaUtils');
+const { validarRangosBiologicos } = require('../utils/ganaderiaUtils');
+
+const resolverFincaId = (req) => {
+  const desdeReq =
+    req.query?.fincaId ??
+    req.body?.fincaId ??
+    req.headers?.['x-finca-id'];
+  if (desdeReq !== undefined && desdeReq !== null && String(desdeReq).trim() !== '') {
+    const parsed = Number(desdeReq);
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return req.usuario && req.usuario.fincaId ? Number(req.usuario.fincaId) : null;
+};
 
 const evaluarBiologiaAnimal = ({ sexo, ...datos }) => {
   const sexos = sexo ? [sexo] : ['macho', 'hembra'];
@@ -17,19 +27,20 @@ const evaluarBiologiaAnimal = ({ sexo, ...datos }) => {
   );
   return {
     errorCritico: evaluaciones.some((evaluacion) => evaluacion.errorCritico),
-    advertencias: [...new Set(evaluaciones.flatMap((evaluacion) => evaluacion.advertencias))]
+    advertencias: [...new Set(evaluaciones.flatMap((evaluacion) => evaluacion.advertencias))],
   };
 };
 
 exports.obtenerGanado = async (req, res) => {
   try {
     const { search, estado, tipo, proposito } = req.query;
+    const fincaId = resolverFincaId(req);
     let donde = {};
 
     if (search) {
       donde[Op.or] = [
         { identificacion: { [Op.iLike]: `%${search}%` } },
-        { raza: { [Op.iLike]: `%${search}%` } }
+        { raza: { [Op.iLike]: `%${search}%` } },
       ];
     }
 
@@ -45,8 +56,8 @@ exports.obtenerGanado = async (req, res) => {
       donde.proposito = proposito;
     }
 
-    if (req.usuario && req.usuario.fincaId) {
-      donde.fincaId = req.usuario.fincaId;
+    if (fincaId) {
+      donde.fincaId = fincaId;
     }
 
     const ganado = await Ganado.findAll({
@@ -55,44 +66,58 @@ exports.obtenerGanado = async (req, res) => {
         {
           model: Usuario,
           as: 'responsable',
-          attributes: ['id', 'nombre', 'email', 'area']
+          attributes: ['id', 'nombre', 'email', 'area'],
         },
         {
           model: Lote,
           as: 'lote',
-          attributes: ['id', 'nombre', 'tipo']
-        }
+          attributes: ['id', 'nombre', 'tipo', 'area', 'unidad'],
+        },
       ],
-      order: [['fechaRegistro', 'DESC']]
+      order: [['fechaRegistro', 'DESC']],
     });
 
     res.status(200).json({
       success: true,
       count: ganado.length,
-      data: ganado
+      data: ganado,
     });
   } catch (error) {
     res.status(400).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
   }
 };
 
 exports.obtenerAnimal = async (req, res) => {
   try {
-    const animal = await Ganado.findByPk(req.params.id, {
-      include: [{
-        model: Usuario,
-        as: 'responsable',
-        attributes: ['id', 'nombre', 'email', 'area']
-      }]
+    const fincaId = resolverFincaId(req);
+    const donde = { id: req.params.id };
+    if (fincaId) {
+      donde.fincaId = fincaId;
+    }
+
+    const animal = await Ganado.findOne({
+      where: donde,
+      include: [
+        {
+          model: Usuario,
+          as: 'responsable',
+          attributes: ['id', 'nombre', 'email', 'area'],
+        },
+        {
+          model: Lote,
+          as: 'lote',
+          attributes: ['id', 'nombre', 'tipo', 'area', 'unidad'],
+        },
+      ],
     });
 
     if (!animal) {
       return res.status(404).json({
         success: false,
-        message: 'Grupo no encontrado'
+        message: 'Grupo no encontrado',
       });
     }
 
@@ -104,7 +129,7 @@ exports.obtenerAnimal = async (req, res) => {
       proposito: animal.proposito,
       raza: animal.raza,
       fechaNacimiento: animal.fechaNacimiento,
-      peso: pesoEval
+      peso: pesoEval,
     });
 
     const data = animal.toJSON();
@@ -112,12 +137,12 @@ exports.obtenerAnimal = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data
+      data,
     });
   } catch (error) {
     res.status(400).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
   }
 };
@@ -128,11 +153,12 @@ exports.crearAnimal = async (req, res) => {
   let transactionCommitted = false;
   try {
     const { tipo, fechaNacimiento } = req.body;
+    const fincaId = resolverFincaId(req);
     const cantidad = req.body.cantidad === undefined ? 1 : Number(req.body.cantidad);
     if (!Number.isSafeInteger(cantidad) || cantidad < 1 || cantidad > 1000) {
       return res.status(400).json({
         success: false,
-        message: 'La cantidad debe ser un número entero entre 1 y 1000'
+        message: 'La cantidad debe ser un número entero entre 1 y 1000',
       });
     }
 
@@ -140,7 +166,7 @@ exports.crearAnimal = async (req, res) => {
     if (sexo && !['macho', 'hembra'].includes(sexo)) {
       return res.status(400).json({
         success: false,
-        message: 'Sexo inválido'
+        message: 'Sexo inválido',
       });
     }
 
@@ -151,80 +177,90 @@ exports.crearAnimal = async (req, res) => {
       proposito: req.body.proposito,
       raza: req.body.raza,
       fechaNacimiento,
-      peso: undefined
+      peso: undefined,
     });
 
     if (evalBiologica.errorCritico) {
       return res.status(400).json({
         success: false,
-        message: evalBiologica.advertencias.join(', ')
+        message: evalBiologica.advertencias.join(', '),
       });
     }
 
-    // Cada grupo debe estar asociado a un lote ganadero existente.
     if (!req.body.loteId) {
       return res.status(400).json({
         success: false,
-        message: 'Debe asociar el grupo a un lote ganadero existente.'
+        message: 'Debe asociar el grupo a un lote ganadero existente.',
       });
     }
 
     const lote = await Lote.findOne({
       where: {
         id: req.body.loteId,
-        ...(req.usuario && req.usuario.fincaId ? { fincaId: req.usuario.fincaId } : {}),
-        tipo: 'ganaderia'
-      }
+        ...(fincaId ? { fincaId } : {}),
+        tipo: 'ganaderia',
+      },
     });
 
     if (!lote) {
       return res.status(400).json({
         success: false,
-        message: 'El lote seleccionado no existe en su finca o no pertenece a la rama ganadera.'
+        message: 'El lote seleccionado no existe en su finca o no pertenece a la rama ganadera.',
       });
     }
+
+    const fincaFinal = fincaId || lote.fincaId;
 
     transaction = await sequelize.transaction();
     const identificacion = String(req.body.identificacion || '').trim();
     const grupoExistente = await Ganado.findOne({
-      where: { identificacion },
+      where: {
+        identificacion,
+        ...(fincaFinal ? { fincaId: fincaFinal } : {}),
+      },
       attributes: ['identificacion'],
-      transaction
+      transaction,
     });
     if (grupoExistente) {
       await transaction.rollback();
       return res.status(400).json({
         success: false,
-        message: `Ya existe un grupo con la identificación ${grupoExistente.identificacion}`
+        message: `Ya existe un grupo con la identificación ${grupoExistente.identificacion} en esta finca`,
       });
     }
 
     const fotoGuardada = req.file ? await saveAnimalPhoto(req.file) : null;
     if (fotoGuardada) fotosGuardadas.push(fotoGuardada);
 
-    const grupo = await Ganado.create({
-      ...req.body,
-      identificacion,
-      cantidad,
-      sexo,
-      pesoInicial: null,
-      pesoActual: null,
-      ...(fotoGuardada ? { foto: fotoGuardada } : {}),
-      fincaId: req.usuario ? req.usuario.fincaId : lote.fincaId,
-      loteId: lote.id,
-      responsableId: req.usuario.id
-    }, { transaction });
+    const grupo = await Ganado.create(
+      {
+        ...req.body,
+        identificacion,
+        cantidad,
+        sexo,
+        pesoInicial: null,
+        pesoActual: null,
+        ...(fotoGuardada ? { foto: fotoGuardada } : {}),
+        fincaId: fincaFinal,
+        loteId: lote.id,
+        responsableId: req.usuario.id,
+      },
+      { transaction }
+    );
 
-    await Registro.create({
-      tipo: 'ganado',
-      categoria: 'Creación de lote ganadero',
-      descripcion: `Se registró un grupo de ${cantidad} ${tipo} (${grupo.raza || 'sin raza'}) en el lote ${lote.nombre}`,
-      fecha: new Date(),
-      ganadoId: grupo.id,
-      fincaId: req.usuario ? req.usuario.fincaId : null,
-      loteId: lote.id,
-      registradoPorId: req.usuario.id
-    }, { transaction });
+    await Registro.create(
+      {
+        tipo: 'ganado',
+        categoria: 'Creación de lote ganadero',
+        descripcion: `Se registró un grupo de ${cantidad} ${tipo} (${grupo.raza || 'sin raza'}) en el lote ${lote.nombre}`,
+        fecha: new Date(),
+        ganadoId: grupo.id,
+        fincaId: fincaFinal,
+        loteId: lote.id,
+        registradoPorId: req.usuario.id,
+      },
+      { transaction }
+    );
 
     await transaction.commit();
     transactionCommitted = true;
@@ -234,7 +270,7 @@ exports.crearAnimal = async (req, res) => {
       message: `Grupo de ${cantidad} ${tipo} registrado exitosamente`,
       advertenciasBiologicas: evalBiologica.advertencias,
       cantidadRegistrada: cantidad,
-      data: grupo.toJSON()
+      data: grupo.toJSON(),
     });
   } catch (error) {
     if (transaction && !transaction.finished) {
@@ -247,7 +283,7 @@ exports.crearAnimal = async (req, res) => {
     }
     res.status(400).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
   }
 };
@@ -256,9 +292,10 @@ exports.actualizarAnimal = async (req, res) => {
   let fotoGuardada;
   let fotoPersistida = false;
   try {
+    const fincaId = resolverFincaId(req);
     let dondeAnimal = { id: req.params.id };
-    if (req.usuario && req.usuario.fincaId) {
-      dondeAnimal.fincaId = req.usuario.fincaId;
+    if (fincaId) {
+      dondeAnimal.fincaId = fincaId;
     }
     const animal = await Ganado.findOne({ where: dondeAnimal });
 
@@ -266,45 +303,56 @@ exports.actualizarAnimal = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Grupo no encontrado' });
     }
 
-    if (req.body.loteId && req.body.loteId !== animal.loteId) {
+    const fincaScope = animal.fincaId || fincaId;
+
+    if (req.body.loteId && Number(req.body.loteId) !== Number(animal.loteId)) {
       const lote = await Lote.findOne({
         where: {
           id: req.body.loteId,
-          ...(req.usuario && req.usuario.fincaId ? { fincaId: req.usuario.fincaId } : {}),
-          tipo: 'ganaderia'
-        }
+          ...(fincaScope ? { fincaId: fincaScope } : {}),
+          tipo: 'ganaderia',
+        },
       });
       if (!lote) {
         return res.status(400).json({
           success: false,
-          message: 'El nuevo lote seleccionado no existe o no es de tipo ganadería.'
+          message: 'El nuevo lote seleccionado no existe o no es de tipo ganadería.',
         });
       }
     }
 
-    // 🚀 Normalizar estado de salud al formato exacto del ENUM de la base de datos ('en_recuperacion')
     if (req.body.estadoSalud) {
       const saludMapeo = {
-        'sano': 'sano',
-        'enfermo': 'enfermo',
+        sano: 'sano',
+        enfermo: 'enfermo',
         'en recuperacion': 'en_recuperacion',
         'en recuperación': 'en_recuperacion',
-        'en_recuperacion': 'en_recuperacion',
-        'critico': 'enfermo',
-        'crítico': 'enfermo'
+        en_recuperacion: 'en_recuperacion',
+        critico: 'enfermo',
+        crítico: 'enfermo',
       };
       const normalizado = req.body.estadoSalud.toLowerCase().trim();
       req.body.estadoSalud = saludMapeo[normalizado] || 'sano';
     }
 
-    // Registrar los cambios realizados en el grupo.
     let cambiosRealizados = [];
     const camposActualizables = [
-      'identificacion', 'cantidad', 'tipo', 'especie', 'raza', 'fechaNacimiento',
-      'sexo', 'proposito', 'estado', 'estadoSalud', 'observaciones', 'activo', 'loteId'
+      'identificacion',
+      'cantidad',
+      'tipo',
+      'especie',
+      'raza',
+      'fechaNacimiento',
+      'sexo',
+      'proposito',
+      'estado',
+      'estadoSalud',
+      'observaciones',
+      'activo',
+      'loteId',
     ];
 
-    camposActualizables.forEach(campo => {
+    camposActualizables.forEach((campo) => {
       if (req.body[campo] !== undefined && req.body[campo] !== null) {
         const valorAntiguo = animal[campo] !== null ? String(animal[campo]) : '';
         const valorNuevo = String(req.body[campo]);
@@ -352,13 +400,13 @@ exports.actualizarAnimal = async (req, res) => {
         proposito: req.body.proposito || animal.proposito,
         raza: req.body.raza || animal.raza,
         fechaNacimiento,
-        peso: pesoParaValidar
+        peso: pesoParaValidar,
       });
 
       if (evalBiologica.errorCritico) {
         return res.status(400).json({
           success: false,
-          message: evalBiologica.advertencias.join(', ')
+          message: evalBiologica.advertencias.join(', '),
         });
       }
       advertenciasBiologicas = evalBiologica.advertencias;
@@ -376,9 +424,10 @@ exports.actualizarAnimal = async (req, res) => {
       await deleteAnimalPhoto(fotoAnterior);
     }
 
-    const detalleCambio = cambiosRealizados.length > 0
-      ? `Actualizó: ${cambiosRealizados.join(', ')}`
-      : 'Se actualizó información general del grupo';
+    const detalleCambio =
+      cambiosRealizados.length > 0
+        ? `Actualizó: ${cambiosRealizados.join(', ')}`
+        : 'Se actualizó información general del grupo';
 
     await Registro.create({
       tipo: 'ganado',
@@ -386,14 +435,16 @@ exports.actualizarAnimal = async (req, res) => {
       descripcion: `Grupo ${animal.identificacion}: ${detalleCambio}`,
       fecha: new Date(),
       ganadoId: animal.id,
-      registradoPorId: req.usuario.id
+      fincaId: animal.fincaId,
+      loteId: animal.loteId,
+      registradoPorId: req.usuario.id,
     });
 
     res.status(200).json({
       success: true,
       message: 'Datos del grupo actualizados exitosamente',
       advertenciasBiologicas,
-      data: animal
+      data: animal,
     });
   } catch (error) {
     if (fotoGuardada && !fotoPersistida) {
@@ -405,7 +456,12 @@ exports.actualizarAnimal = async (req, res) => {
 
 exports.obtenerFotoAnimal = async (req, res) => {
   try {
-    const animal = await Ganado.findByPk(req.params.id, { attributes: ['id', 'foto'] });
+    const fincaId = resolverFincaId(req);
+    const donde = { id: req.params.id };
+    if (fincaId) {
+      donde.fincaId = fincaId;
+    }
+    const animal = await Ganado.findOne({ where: donde, attributes: ['id', 'foto'] });
     const fotoPath = animal && getAnimalPhotoPath(animal.foto);
 
     if (!fotoPath) {
@@ -416,7 +472,10 @@ exports.obtenerFotoAnimal = async (req, res) => {
       if (error && !res.headersSent) {
         res.status(error.statusCode || 404).json({
           success: false,
-          message: error.statusCode === 404 ? 'La foto del animal no está disponible' : 'No se pudo cargar la foto',
+          message:
+            error.statusCode === 404
+              ? 'La foto del animal no está disponible'
+              : 'No se pudo cargar la foto',
         });
       }
     });
@@ -427,22 +486,23 @@ exports.obtenerFotoAnimal = async (req, res) => {
 
 exports.eliminarAnimal = async (req, res) => {
   try {
+    const fincaId = resolverFincaId(req);
     let dondeAnimal = { id: req.params.id };
-    if (req.usuario && req.usuario.fincaId) {
-      dondeAnimal.fincaId = req.usuario.fincaId;
+    if (fincaId) {
+      dondeAnimal.fincaId = fincaId;
     }
     const animal = await Ganado.findOne({ where: dondeAnimal });
 
     if (!animal) {
       return res.status(404).json({
         success: false,
-        message: 'Grupo no encontrado'
+        message: 'Grupo no encontrado',
       });
     }
 
     const ident = animal.identificacion;
     const foto = animal.foto;
-    const fincaId = animal.fincaId;
+    const fincaRegistro = animal.fincaId;
     await animal.destroy();
     if (foto) {
       await deleteAnimalPhoto(foto);
@@ -453,19 +513,19 @@ exports.eliminarAnimal = async (req, res) => {
       categoria: 'Eliminación',
       descripcion: `Se eliminó el grupo ${ident}`,
       fecha: new Date(),
-      fincaId: fincaId,
-      registradoPorId: req.usuario.id
+      fincaId: fincaRegistro,
+      registradoPorId: req.usuario.id,
     });
 
     res.status(200).json({
       success: true,
       message: 'Grupo eliminado exitosamente',
-      data: {}
+      data: {},
     });
   } catch (error) {
     res.status(400).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
   }
 };
