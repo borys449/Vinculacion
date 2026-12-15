@@ -3,11 +3,14 @@ module.exports = {
     const sequelize = queryInterface.sequelize;
 
     await sequelize.transaction(async (transaction) => {
-      await queryInterface.addColumn('ganado', 'cantidad', {
-        type: Sequelize.INTEGER,
-        allowNull: false,
-        defaultValue: 1,
-      }, { transaction });
+      const columnasGanado = await queryInterface.describeTable('ganado', { transaction });
+      if (!columnasGanado.cantidad) {
+        await queryInterface.addColumn('ganado', 'cantidad', {
+          type: Sequelize.INTEGER,
+          allowNull: false,
+          defaultValue: 1,
+        }, { transaction });
+      }
 
       await sequelize.query(`
         CREATE TEMPORARY TABLE "_ganado_cohortes" ON COMMIT DROP AS
