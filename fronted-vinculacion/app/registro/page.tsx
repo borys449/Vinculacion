@@ -8,16 +8,16 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuth } from '@/context/AuthContext';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
-import { FiUser, FiMail, FiPhone, FiLock, FiCreditCard, FiHome } from 'react-icons/fi';
+import { FiUser, FiMail, FiPhone, FiLock, FiCreditCard } from 'react-icons/fi';
 import { GiCorn } from 'react-icons/gi';
 import { registroSchema, RegistroSchemaType } from '../../schemas/registroSchema';
+
 export default function RegistroPage() {
   const router = useRouter();
   const { registro } = useAuth();
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // Inicializamos React Hook Form con el validador de Zod
   const {
     register,
     handleSubmit,
@@ -26,7 +26,6 @@ export default function RegistroPage() {
     resolver: zodResolver(registroSchema),
     defaultValues: {
       nombre: '',
-      nombreFinca: '',
       cedula: '',
       email: '',
       telefono: '',
@@ -37,21 +36,18 @@ export default function RegistroPage() {
     },
   });
 
-  // Este método solo se ejecutará si Zod aprueba todas las validaciones del formulario
- const onSubmit = async (data: RegistroSchemaType) => {
-  setLoading(true);
-  setGeneralError(null);
-  try {
-    // Forzamos el tipo aquí para que no choque con la interfaz rígida del contexto
-    await registro(data as any); 
-    
-    // router.push('/dashboard');
-  } catch (err: any) {
-    setGeneralError(err.message || 'Ocurrió un error al intentar registrar el usuario.');
-  } finally {
-    setLoading(false);
-  }
-};
+  const onSubmit = async (data: RegistroSchemaType) => {
+    setLoading(true);
+    setGeneralError(null);
+    try {
+      await registro(data as any);
+      router.replace('/fincas');
+    } catch (err: any) {
+      setGeneralError(err.message || 'Ocurrió un error al intentar registrar el usuario.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-green-50 via-emerald-50 to-green-100 flex items-center justify-center p-6">
@@ -65,7 +61,7 @@ export default function RegistroPage() {
             Registro de Usuario
           </h1>
           <p className="text-black">
-            Completa el formulario para crear tu cuenta
+            Crea tu cuenta de administrador para gestionar tus fincas
           </p>
         </div>
 
@@ -79,7 +75,6 @@ export default function RegistroPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
               <Input
                 label="Nombre Completo"
                 type="text"
@@ -116,19 +111,8 @@ export default function RegistroPage() {
                 {...register('telefono')}
               />
 
-              <div className="md:col-span-2">
-                <Input
-                  label="Nombre de la Finca"
-                  type="text"
-                  placeholder="Ej: Finca Lodana"
-                  icon={<FiHome className="h-5 w-5 text-gray-400" />}
-                  error={errors.nombreFinca?.message}
-                  {...register('nombreFinca')}
-                />
-              </div>
-
               <div className="md:col-span-2 bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-800">
-                🔒 <strong>Registro exclusivo para Administradores:</strong> Como Administrador, registrarás tu cuenta y tu Finca. Los operadores (agricultores y ganaderos) se crean internamente desde el panel de control.
+                🔒 <strong>Registro de Administrador:</strong> Al crear tu cuenta podrás registrar y administrar una o varias fincas desde el panel principal, y asignar operadores (agricultores y ganaderos) dentro de cada una.
               </div>
               <input type="hidden" value="administracion" {...register('area')} />
               <input type="hidden" value="administrador" {...register('tipo')} />
@@ -158,12 +142,12 @@ export default function RegistroPage() {
               className="w-full mt-6"
               loading={loading}
             >
-              Registrarse
+              Crear Cuenta
             </Button>
           </form>
 
           <div className="mt-6 text-center">
-            <p className="text-sm text-black-600">
+            <p className="text-sm text-gray-600">
               ¿Ya tienes una cuenta?{' '}
               <Link
                 href="/login"

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -14,11 +14,9 @@ import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import { Select, TextArea } from '@/components/ui/Input';
 import { cultivoSchema, CultivoSchemaType } from '@/schemas/cultivoSchema';
-import {
-  cultivoService,
-  Cultivo,
-} from '@/services/cultivo.service';
+import { cultivoService, Cultivo } from '@/services/cultivo.service';
 import { fincaService, Lote } from '@/services/finca.service';
+import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
 import {
   AreaUnit,
   calculatePolygonAreaSquareMeters,
@@ -29,11 +27,47 @@ import {
 import { FiPlus, FiEdit, FiTrash2, FiSearch } from 'react-icons/fi';
 import { format } from 'date-fns';
 
+const obtenerAreaLoteM2 = (lote: any): number => {
+  const polyM2 = lote?.geometria ? calculatePolygonAreaSquareMeters(lote.geometria) : 0;
+  if (polyM2 > 0) return polyM2;
+  const areaNum = Number(lote?.area);
+  if (Number.isFinite(areaNum) && areaNum > 0) {
+    return convertAreaToSquareMeters(areaNum, (lote.unidad || 'hectareas') as AreaUnit);
+  }
+  return 0;
+};
+
 export default function CultivosPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const paramFincaId = searchParams.get('fincaId');
 
-  // Redirección de seguridad según rol y área para cultivos
+  const resolverFincaId = useCallback((): number | null => {
+    if (paramFincaId) {
+      const parsed = Number(paramFincaId);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        setFincaActivaId(parsed);
+        return parsed;
+      }
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  }, [paramFincaId]);
+
+  const [fincaIdActual, setFincaIdActual] = useState<number | null>(() => {
+    if (paramFincaId && !Number.isNaN(Number(paramFincaId)) && Number(paramFincaId) > 0) {
+      return Number(paramFincaId);
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  });
+
+  useEffect(() => {
+    const resId = resolverFincaId();
+    setFincaIdActual(resId);
+  }, [resolverFincaId]);
+
   useEffect(() => {
     if (!authLoading) {
       if (!user) {
@@ -83,34 +117,44 @@ export default function CultivosPage() {
     },
   });
 
-  const fetchCultivos = async () => {
+  const fetchCultivos = useCallback(async () => {
     try {
-      const response = await cultivoService.getAll(search);
+      setLoading(true);
+      const response = await cultivoService.getAll(search, fincaIdActual);
       if (response.success) {
         setCultivos(response.data);
+      } else {
+        setCultivos([]);
       }
     } catch (error) {
       console.error('Error fetching cultivos:', error);
+      setCultivos([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, [search, fincaIdActual]);
 
   useEffect(() => {
     if (!authLoading && user && (user.tipo === 'administrador' || user.area === 'cultivos')) {
-      fincaService.getLotes().then((res) => {
-        if (res.success) {
-          setLotes(res.data.filter((l: any) => l.tipo === 'agricultura'));
-        }
-      }).catch(console.error);
+      setLotes([]);
+      fincaService
+        .getLotes(fincaIdActual ?? undefined)
+        .then((res) => {
+          if (res.success && Array.isArray(res.data)) {
+            setLotes(res.data.filter((l: any) => l.tipo === 'agricultura'));
+          } else {
+            setLotes([]);
+          }
+        })
+        .catch(() => setLotes([]));
 
       const delayDebounceFn = setTimeout(() => {
-        fetchCultivos();
+        void fetchCultivos();
       }, 300);
 
       return () => clearTimeout(delayDebounceFn);
     }
-  }, [search, authLoading, user]);
+  }, [search, fincaIdActual, authLoading, user, fetchCultivos]);
 
   const onSubmit = async (data: CultivoSchemaType) => {
     try {
@@ -124,11 +168,11 @@ export default function CultivosPage() {
       };
 
       if (editingCultivo) {
-        await cultivoService.update(editingCultivo.id, payload);
+        await cultivoService.update(editingCultivo.id, payload, fincaIdActual);
       } else {
-        await cultivoService.create(payload);
+        await cultivoService.create(payload, fincaIdActual);
       }
-      fetchCultivos();
+      await fetchCultivos();
       handleCloseModal();
     } catch (error) {
       console.error('Error saving cultivo:', error);
@@ -138,8 +182,8 @@ export default function CultivosPage() {
   const handleDelete = async (id: number) => {
     if (confirm('¿Está seguro de eliminar este cultivo?')) {
       try {
-        await cultivoService.delete(id);
-        fetchCultivos();
+        await cultivoService.delete(id, fincaIdActual);
+        await fetchCultivos();
       } catch (error) {
         console.error('Error deleting cultivo:', error);
       }
@@ -148,9 +192,9 @@ export default function CultivosPage() {
 
   const selectedLoteId = useWatch({ control, name: 'loteId' });
   const selectedLote = lotes.find((l) => String(l.id) === String(selectedLoteId || ''));
-  const selectedLoteHasGeometry =
-    !!selectedLote && calculatePolygonAreaSquareMeters(selectedLote.geometria) > 0;
-  const isAreaLocked = !selectedLoteId || selectedLoteHasGeometry || (areaBaseM2 !== null && areaBaseM2 > 0);
+  const selectedLoteAreaM2 = selectedLote ? obtenerAreaLoteM2(selectedLote) : 0;
+  const isAreaLocked =
+    !selectedLoteId || selectedLoteAreaM2 > 0 || (areaBaseM2 !== null && areaBaseM2 > 0);
 
   const handleLoteChange = (loteIdValue: string) => {
     if (!loteIdValue) {
@@ -165,10 +209,12 @@ export default function CultivosPage() {
       return;
     }
 
-    const areaM2 = calculatePolygonAreaSquareMeters(lote.geometria);
+    const areaM2 = obtenerAreaLoteM2(lote);
     if (areaM2 > 0) {
       setAreaBaseM2(areaM2);
-      const unidadActual = (getValues('unidad') as AreaUnit) || 'hectareas';
+      const unidadActual =
+        ((lote as any).unidad as AreaUnit) || (getValues('unidad') as AreaUnit) || 'hectareas';
+      setValue('unidad', unidadActual as any, { shouldValidate: true, shouldDirty: true });
       const converted = convertSquareMetersToArea(areaM2, unidadActual);
       setValue('area', converted, { shouldValidate: true, shouldDirty: true });
     } else {
@@ -198,7 +244,7 @@ export default function CultivosPage() {
     setEditingCultivo(cultivo);
     const loteId = cultivo.loteId;
     const lote = lotes.find((l) => l.id === loteId);
-    const loteAreaM2 = lote ? calculatePolygonAreaSquareMeters(lote.geometria) : 0;
+    const loteAreaM2 = lote ? obtenerAreaLoteM2(lote) : 0;
     const savedArea = Number(cultivo.area);
 
     if (loteAreaM2 > 0) {
@@ -223,7 +269,9 @@ export default function CultivosPage() {
       ubicacion: cultivo.ubicacion,
       loteId: loteId || undefined,
       fechaSiembra: cultivo.fechaSiembra ? cultivo.fechaSiembra.split('T')[0] : '',
-      fechaCosechaEstimada: cultivo.fechaCosechaEstimada ? cultivo.fechaCosechaEstimada.split('T')[0] : '',
+      fechaCosechaEstimada: cultivo.fechaCosechaEstimada
+        ? cultivo.fechaCosechaEstimada.split('T')[0]
+        : '',
       estado: cultivo.estado as any,
       rendimiento: cultivo.rendimiento || 0,
       observaciones: cultivo.observaciones || '',
@@ -260,7 +308,8 @@ export default function CultivosPage() {
     {
       key: 'area',
       label: 'Área',
-      render: (value: number, row: Cultivo) => `${Number(value)} ${formatAreaUnitLabel(row.unidad)}`,
+      render: (value: number, row: Cultivo) =>
+        `${Number(value)} ${formatAreaUnitLabel(row.unidad)}`,
     },
     { key: 'ubicacion', label: 'Ubicación' },
     {
@@ -307,8 +356,7 @@ export default function CultivosPage() {
     },
   ];
 
-  // Pantalla de carga mientras valida permisos
-  if (authLoading || (!user || (user.tipo !== 'administrador' && user.area !== 'cultivos'))) {
+  if (authLoading || !user || (user.tipo !== 'administrador' && user.area !== 'cultivos')) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gray-50">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>
@@ -321,7 +369,7 @@ export default function CultivosPage() {
       <DashboardLayout>
         <Card
           title="Gestión de Cultivos"
-          subtitle="Administra todos los cultivos de la finca"
+          subtitle="Administra todos los cultivos de la finca activa"
           headerAction={
             <Button onClick={() => setModalOpen(true)} icon={<FiPlus />}>
               Nuevo Cultivo
@@ -362,7 +410,9 @@ export default function CultivosPage() {
                 label="Nombre del Cultivo"
                 error={errors.nombre?.message}
                 {...register('nombre')}
-                suggestions={Array.from(new Set(cultivos.map((c) => c.nombre).filter(Boolean)))}
+                suggestions={Array.from(
+                  new Set(cultivos.map((c) => c.nombre).filter(Boolean))
+                )}
                 required
               />
 
@@ -399,10 +449,10 @@ export default function CultivosPage() {
                               : 'Seleccione un lote...',
                         },
                         ...lotes.map((l) => {
-                          const m2 = calculatePolygonAreaSquareMeters(l.geometria);
+                          const m2 = obtenerAreaLoteM2(l);
                           const areaSuffix =
                             m2 > 0
-                              ? ` — ${convertSquareMetersToArea(m2, 'hectareas')} ha`
+                              ? ` — ${Math.round(convertSquareMetersToArea(m2, 'hectareas') * 10000) / 10000} ha`
                               : '';
                           return {
                             value: String(l.id),
@@ -431,7 +481,9 @@ export default function CultivosPage() {
                         type="number"
                         step="any"
                         readOnly={isAreaLocked}
-                        className={isAreaLocked ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : ''}
+                        className={
+                          isAreaLocked ? 'bg-gray-100 text-gray-700 cursor-not-allowed' : ''
+                        }
                         error={errors.area?.message}
                         {...register('area', { valueAsNumber: true })}
                         required
@@ -509,11 +561,7 @@ export default function CultivosPage() {
             />
 
             <div className="flex justify-end space-x-3 pt-4">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={handleCloseModal}
-              >
+              <Button type="button" variant="secondary" onClick={handleCloseModal}>
                 Cancelar
               </Button>
               <Button type="submit" variant="primary">

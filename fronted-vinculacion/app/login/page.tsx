@@ -12,11 +12,10 @@ import { loginSchema, LoginSchemaType } from '@/schemas/loginSchema';
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, isAuthenticated } = useAuth();
+  const { login, isAuthenticated, loading: authLoading } = useAuth();
   const [generalError, setGeneralError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Inicializamos React Hook Form con Zod
   const {
     register,
     handleSubmit,
@@ -29,20 +28,17 @@ export default function LoginPage() {
     },
   });
 
-  // Redirigir si ya está autenticado
   useEffect(() => {
-    if (isAuthenticated) {
-      router.push('/dashboard');
+    if (!authLoading && isAuthenticated) {
+      router.replace('/fincas');
     }
-  }, [isAuthenticated, router]);
+  }, [authLoading, isAuthenticated, router]);
 
-  // Se ejecuta si Zod valida con éxito los campos vacíos
   const onSubmit = async (data: LoginSchemaType) => {
     setGeneralError('');
     setLoading(true);
 
     try {
-      // Pasamos los datos validados como any para evitar rigidez de tipos con el Context
       await login(data as any);
     } catch (err: any) {
       setGeneralError(err.message || 'Error al iniciar sesión');
@@ -92,7 +88,6 @@ export default function LoginPage() {
           )}
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-            {/* Input Usuario */}
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1.5">
                 Usuario
@@ -115,7 +110,6 @@ export default function LoginPage() {
               )}
             </div>
 
-            {/* Input Contraseña */}
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1.5">
                 Contraseña
@@ -138,7 +132,6 @@ export default function LoginPage() {
               )}
             </div>
 
-            {/* Botón submit */}
             <button
               type="submit"
               disabled={loading}
@@ -174,7 +167,6 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Link registro */}
           <div className="mt-6 text-center">
             <p className="text-sm text-gray-600">
               ¿No tienes una cuenta?{' '}

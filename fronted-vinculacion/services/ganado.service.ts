@@ -1,4 +1,5 @@
 import api from '@/lib/axios';
+import { getFincaActivaId } from '@/utils/fincaActiva';
 
 export interface Ganado {
   id: number;
@@ -23,6 +24,7 @@ export interface Ganado {
     email?: string;
   } | null;
   loteId?: number | null;
+  fincaId?: number | null;
   lote?: {
     id: number;
     nombre: string;
@@ -52,27 +54,68 @@ interface ApiResponse<T> {
 }
 
 export const ganadoService = {
-  getAll: async (params?: { search?: string; estado?: string; tipo?: string; proposito?: string }) => {
-    const response = await api.get<ApiResponse<Ganado[]>>('/ganado', { params });
+  getAll: async (params?: {
+    search?: string;
+    estado?: string;
+    tipo?: string;
+    proposito?: string;
+    fincaId?: number | string | null;
+  }) => {
+    const activeFincaId = params?.fincaId ?? getFincaActivaId();
+    const queryParams = {
+      ...(params || {}),
+      ...(activeFincaId ? { fincaId: Number(activeFincaId) } : {}),
+    };
+    const response = await api.get<ApiResponse<Ganado[]>>('/ganado', {
+      params: queryParams,
+    });
     return response.data;
   },
 
-  getById: async (id: number) => {
-    const response = await api.get<ApiResponse<Ganado>>(`/ganado/${id}`);
+  getById: async (id: number, fincaId?: number | string | null) => {
+    const activeFincaId = fincaId ?? getFincaActivaId();
+    const response = await api.get<ApiResponse<Ganado>>(`/ganado/${id}`, {
+      params: activeFincaId ? { fincaId: Number(activeFincaId) } : undefined,
+    });
     return response.data;
   },
 
-  create: async (data: CrearGanadoFormData, foto?: File | null) => {
-    const body = foto ? createAnimalFormData(data, foto) : data;
-    const response = await api.post<ApiResponse<Ganado> & {
-      cantidadRegistrada?: number;
-    }>('/ganado', body, foto ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
+  create: async (
+    data: CrearGanadoFormData,
+    foto?: File | null,
+    fincaId?: number | string | null
+  ) => {
+    const activeFincaId = fincaId ?? data.fincaId ?? getFincaActivaId();
+    const payload = {
+      ...data,
+      ...(activeFincaId ? { fincaId: Number(activeFincaId) } : {}),
+    };
+    const body = foto ? createAnimalFormData(payload, foto) : payload;
+    const response = await api.post<
+      ApiResponse<Ganado> & {
+        cantidadRegistrada?: number;
+      }
+    >('/ganado', body, foto ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
     return response.data;
   },
 
-  update: async (id: number, data: Partial<GanadoFormData>, foto?: File | null) => {
-    const body = foto ? createAnimalFormData(data, foto) : data;
-    const response = await api.put<ApiResponse<Ganado>>(`/ganado/${id}`, body, foto ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
+  update: async (
+    id: number,
+    data: Partial<GanadoFormData>,
+    foto?: File | null,
+    fincaId?: number | string | null
+  ) => {
+    const activeFincaId = fincaId ?? data.fincaId ?? getFincaActivaId();
+    const payload = {
+      ...data,
+      ...(activeFincaId ? { fincaId: Number(activeFincaId) } : {}),
+    };
+    const body = foto ? createAnimalFormData(payload, foto) : payload;
+    const response = await api.put<ApiResponse<Ganado>>(
+      `/ganado/${id}`,
+      body,
+      foto ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined
+    );
     return response.data;
   },
 
@@ -81,11 +124,13 @@ export const ganadoService = {
     return response.data;
   },
 
-  delete: async (id: number) => {
-    const response = await api.delete(`/ganado/${id}`);
+  delete: async (id: number, fincaId?: number | string | null) => {
+    const activeFincaId = fincaId ?? getFincaActivaId();
+    const response = await api.delete(`/ganado/${id}`, {
+      params: activeFincaId ? { fincaId: Number(activeFincaId) } : undefined,
+    });
     return response.data;
   },
-
 };
 
 function createAnimalFormData(data: object, foto: File) {

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node node_modules/next/dist/bin/next dev -p 3001",
+    "dev": "node init && node node_modules/next/dist/bin/next dev -p 3001",
     "build": "node init && node node_modules/next/dist/bin/next build",
     "start": "node init && node node_modules/next/dist/bin/next start -p 3001",
     "lint": "node node_modules/eslint/bin/eslint.js"

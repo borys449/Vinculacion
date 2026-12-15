@@ -1,13 +1,50 @@
-const { Usuario } = require('../models');
+const { Usuario, Finca } = require('../models');
 const { Op } = require('sequelize');
 
-// @desc    Obtener todos los usuarios de la finca del administrador
+const resolverFincaObjetivo = async (req) => {
+  const desdeReq =
+    req?.query?.fincaId ??
+    req?.body?.fincaId ??
+    req?.headers?.['x-finca-id'];
+
+  if (desdeReq !== undefined && desdeReq !== null && String(desdeReq).trim() !== '') {
+    const parsed = Number(desdeReq);
+    if (!Number.isNaN(parsed) && parsed > 0) {
+      if (Finca && typeof Finca.findByPk === 'function') {
+        const finca = await Finca.findByPk(parsed);
+        if (!finca) {
+          return { error: 'La finca especificada no existe', status: 404 };
+        }
+        if (
+          req.usuario.tipo === 'administrador' &&
+          finca.propietarioId &&
+          Number(finca.propietarioId) !== Number(req.usuario.id) &&
+          Number(req.usuario.fincaId) !== Number(parsed)
+        ) {
+          return { error: 'No tienes permiso para gestionar usuarios de esta finca', status: 403 };
+        }
+      }
+      return { fincaId: parsed };
+    }
+  }
+
+  return { fincaId: req.usuario.fincaId ? Number(req.usuario.fincaId) : null };
+};
+
+// @desc    Obtener todos los usuarios de la finca activa
 // @route   GET /api/usuarios
 // @access  Private/Admin
 exports.obtenerUsuarios = async (req, res) => {
   try {
+    const resuelta = await resolverFincaObjetivo(req);
+    if (resuelta.error) {
+      return res.status(resuelta.status).json({ success: false, message: resuelta.error });
+    }
+
+    const whereClause = resuelta.fincaId ? { fincaId: resuelta.fincaId } : {};
+
     const usuarios = await Usuario.findAll({
-      where: { fincaId: req.usuario.fincaId },
+      where: whereClause,
       attributes: { exclude: ['password'] },
       order: [['fechaRegistro', 'DESC']],
     });
@@ -25,11 +62,16 @@ exports.obtenerUsuarios = async (req, res) => {
   }
 };
 
-// @desc    Crear un nuevo usuario interno (hereda fincaId)
+// @desc    Crear un nuevo usuario interno vinculado a la finca activa
 // @route   POST /api/usuarios
 // @access  Private/Admin
 exports.crearOperador = async (req, res) => {
   try {
+    const resuelta = await resolverFincaObjetivo(req);
+    if (resuelta.error) {
+      return res.status(resuelta.status).json({ success: false, message: resuelta.error });
+    }
+
     let { nombre, cedula, email, telefono, area, tipo, password, confirmPassword } = req.body;
 
     if (!nombre || !cedula || !email || !telefono || !area || !password) {
@@ -53,7 +95,6 @@ exports.crearOperador = async (req, res) => {
       });
     }
 
-    // Normalizar equivalencias comunes de área
     if (area === 'agricultura') area = 'cultivos';
     if (area === 'administrador') area = 'administracion';
 
@@ -81,7 +122,7 @@ exports.crearOperador = async (req, res) => {
       tipo: tipoFinal,
       password,
       activo: true,
-      fincaId: req.usuario.fincaId,
+      fincaId: resuelta.fincaId ?? req.usuario.fincaId,
     });
 
     const operadorSinPassword = nuevoOperador.toJSON();
@@ -89,7 +130,7 @@ exports.crearOperador = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: 'Usuario creado exitosamente y vinculado a la finca',
+      message: 'Usuario creado exitosamente y vinculado a la finca activa',
       data: operadorSinPassword,
     });
   } catch (error) {
@@ -100,16 +141,23 @@ exports.crearOperador = async (req, res) => {
   }
 };
 
-// @desc    Obtener un usuario
+// @desc    Obtener un usuario de la finca activa
 // @route   GET /api/usuarios/:id
 // @access  Private/Admin
 exports.obtenerUsuario = async (req, res) => {
   try {
+    const resuelta = await resolverFincaObjetivo(req);
+    if (resuelta.error) {
+      return res.status(resuelta.status).json({ success: false, message: resuelta.error });
+    }
+
+    const whereClause = { id: req.params.id };
+    if (resuelta.fincaId) {
+      whereClause.fincaId = resuelta.fincaId;
+    }
+
     const usuario = await Usuario.findOne({
-      where: {
-        id: req.params.id,
-        fincaId: req.usuario.fincaId,
-      },
+      where: whereClause,
       attributes: { exclude: ['password'] },
     });
 
@@ -132,17 +180,22 @@ exports.obtenerUsuario = async (req, res) => {
   }
 };
 
-// @desc    Actualizar usuario
+// @desc    Actualizar usuario de la finca activa
 // @route   PUT /api/usuarios/:id
 // @access  Private/Admin
 exports.actualizarUsuario = async (req, res) => {
   try {
-    const usuario = await Usuario.findOne({
-      where: {
-        id: req.params.id,
-        fincaId: req.usuario.fincaId,
-      },
-    });
+    const resuelta = await resolverFincaObjetivo(req);
+    if (resuelta.error) {
+      return res.status(resuelta.status).json({ success: false, message: resuelta.error });
+    }
+
+    const whereClause = { id: req.params.id };
+    if (resuelta.fincaId) {
+      whereClause.fincaId = resuelta.fincaId;
+    }
+
+    const usuario = await Usuario.findOne({ where: whereClause });
 
     if (!usuario) {
       return res.status(404).json({
@@ -151,11 +204,11 @@ exports.actualizarUsuario = async (req, res) => {
       });
     }
 
-    // No permitir actualizar la contraseña desde aquí
-    delete req.body.password;
-    delete req.body.fincaId; // No transferir finca arbitrariamente
+    const payload = { ...req.body };
+    delete payload.password;
+    delete payload.fincaId;
 
-    await usuario.update(req.body);
+    await usuario.update(payload);
     await usuario.reload();
 
     const usuarioSinPassword = usuario.toJSON();
@@ -174,17 +227,22 @@ exports.actualizarUsuario = async (req, res) => {
   }
 };
 
-// @desc    Eliminar usuario (desactivar)
+// @desc    Eliminar usuario (desactivar) de la finca activa
 // @route   DELETE /api/usuarios/:id
 // @access  Private/Admin
 exports.eliminarUsuario = async (req, res) => {
   try {
-    const usuario = await Usuario.findOne({
-      where: {
-        id: req.params.id,
-        fincaId: req.usuario.fincaId,
-      },
-    });
+    const resuelta = await resolverFincaObjetivo(req);
+    if (resuelta.error) {
+      return res.status(resuelta.status).json({ success: false, message: resuelta.error });
+    }
+
+    const whereClause = { id: req.params.id };
+    if (resuelta.fincaId) {
+      whereClause.fincaId = resuelta.fincaId;
+    }
+
+    const usuario = await Usuario.findOne({ where: whereClause });
 
     if (!usuario) {
       return res.status(404).json({
@@ -215,11 +273,16 @@ exports.eliminarUsuario = async (req, res) => {
   }
 };
 
-// @desc    Cambiar contraseña de usuario
+// @desc    Cambiar contraseña de usuario de la finca activa
 // @route   PUT /api/usuarios/:id/password
 // @access  Private/Admin
 exports.cambiarPassword = async (req, res) => {
   try {
+    const resuelta = await resolverFincaObjetivo(req);
+    if (resuelta.error) {
+      return res.status(resuelta.status).json({ success: false, message: resuelta.error });
+    }
+
     const { newPassword } = req.body;
 
     if (!newPassword || newPassword.length < 6) {
@@ -229,12 +292,12 @@ exports.cambiarPassword = async (req, res) => {
       });
     }
 
-    const usuario = await Usuario.findOne({
-      where: {
-        id: req.params.id,
-        fincaId: req.usuario.fincaId,
-      },
-    });
+    const whereClause = { id: req.params.id };
+    if (resuelta.fincaId) {
+      whereClause.fincaId = resuelta.fincaId;
+    }
+
+    const usuario = await Usuario.findOne({ where: whereClause });
 
     if (!usuario) {
       return res.status(404).json({

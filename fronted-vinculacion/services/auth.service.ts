@@ -5,9 +5,9 @@ export interface LoginData {
   password: string;
 }
 
+// En auth.service.ts
 export interface RegistroData {
   nombre: string;
-  nombreFinca?: string;
   cedula: string;
   email: string;
   telefono: string;
