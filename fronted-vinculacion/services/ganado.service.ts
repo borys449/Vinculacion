@@ -3,13 +3,13 @@ import api from '@/lib/axios';
 export interface Ganado {
   id: number;
   identificacion: string;
+  cantidad: number;
   tipo: 'bovino' | 'porcino' | 'ovino' | 'caprino' | 'avicola' | 'oviparo' | 'otro';
   especie?: 'gallina' | 'pato' | 'pavo' | 'codorniz' | 'ganso' | null;
   raza?: string | null;
-  proposito?: 'leche' | 'huevos' | 'carne' | 'doble_proposito' | 'reproduccion' | null;
-  produccionEstimadaDiaria?: number | null;
+  proposito?: 'leche' | 'huevos' | 'carne' | 'lana' | 'doble_proposito' | 'reproduccion' | null;
   fechaNacimiento: string;
-  sexo: 'macho' | 'hembra';
+  sexo: 'macho' | 'hembra' | null;
   pesoInicial?: number | null;
   pesoActual?: number | null;
   estadoSalud: 'sano' | 'en_recuperacion' | 'enfermo';
@@ -22,56 +22,26 @@ export interface Ganado {
     nombre: string;
     email?: string;
   } | null;
+  loteId?: number | null;
+  lote?: {
+    id: number;
+    nombre: string;
+    tipo: 'agricultura' | 'ganaderia';
+  } | null;
   activo: boolean;
   fechaRegistro: string;
-  produccionLechera?: ProduccionLecheraStats;
   evaluacionBiologica?: {
     edadMeses: number | null;
     advertencias: string[];
   };
 }
 
-export interface ProduccionLecheraStats {
-  ganadoId: number;
-  identificacion: string;
-  raza?: string;
-  proposito?: string;
-  produccionEstimadaDiaria: number;
-  produccionMensualEstimada: number;
-  tieneRegistros: boolean;
-  esEstimado: boolean;
-  diasConRegistro: number;
-  produccionHoy: number;
-  promedioDiarioReal: number;
-  totalMensualReal: number;
-  promedioDiarioCalculado: number;
-  totalMensualCalculado: number;
-  proyeccionMensual: number;
-  registrosMes?: RegistroLechero[];
-}
-
-export interface RegistroLechero {
-  id: number;
-  fecha: string;
-  cantidad: number;
-  descripcion?: string | null;
-  observaciones?: string | null;
-}
-
-export interface ResumenControlLechero {
-  produccionHoy: number;
-  promedioDiario: number;
-  totalMes: number;
-  totalBovinos: number;
-  bovinosConRegistros: number;
-  ultimosRegistros: RegistroLechero[];
-  detallesPorAnimal: ProduccionLecheraStats[];
-}
-
 export type GanadoFormData = Omit<
   Ganado,
-  'id' | 'responsableId' | 'responsable' | 'fechaRegistro' | 'produccionLechera' | 'evaluacionBiologica'
+  'id' | 'responsableId' | 'responsable' | 'fechaRegistro' | 'evaluacionBiologica'
 >;
+
+export type CrearGanadoFormData = GanadoFormData;
 
 interface ApiResponse<T> {
   success: boolean;
@@ -92,9 +62,11 @@ export const ganadoService = {
     return response.data;
   },
 
-  create: async (data: GanadoFormData, foto?: File | null) => {
+  create: async (data: CrearGanadoFormData, foto?: File | null) => {
     const body = foto ? createAnimalFormData(data, foto) : data;
-    const response = await api.post<ApiResponse<Ganado>>('/ganado', body, foto ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
+    const response = await api.post<ApiResponse<Ganado> & {
+      cantidadRegistrada?: number;
+    }>('/ganado', body, foto ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
     return response.data;
   },
 
@@ -114,23 +86,6 @@ export const ganadoService = {
     return response.data;
   },
 
-  getControlLechero: async (id: number) => {
-    const response = await api.get<ApiResponse<ProduccionLecheraStats>>(`/ganado/${id}/control-lechero`);
-    return response.data;
-  },
-
-  getResumenControlLechero: async () => {
-    const response = await api.get<ApiResponse<ResumenControlLechero>>('/ganado/control-lechero/resumen');
-    return response.data;
-  },
-
-  registrarOrdenio: async (
-    id: number,
-    data: { cantidad: number; fecha?: string; sesion?: string; observaciones?: string }
-  ) => {
-    const response = await api.post(`/ganado/${id}/ordenio`, data);
-    return response.data;
-  },
 };
 
 function createAnimalFormData(data: object, foto: File) {

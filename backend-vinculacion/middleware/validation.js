@@ -1,4 +1,6 @@
 const { body, param, validationResult } = require('express-validator');
+const { RAZAS_POR_PROPOSITO_CAPRINO } = require('../utils/caprinosUtils');
+const { RAZAS_POR_PROPOSITO_OVINO } = require('../utils/ovinosUtils');
 
 // Función helper para validar cédula ecuatoriana (Módulo 10) - 100% Offline
 const validarCedulaEcuatoriana = (cedula) => {
@@ -157,13 +159,13 @@ exports.validateCultivo = [
   body('area')
     .notEmpty()
     .withMessage('El área es requerida')
-    .isFloat({ min: 0.01 })
+    .isFloat({ gt: 0 })
     .withMessage('El área debe ser un número positivo'),
 
   body('unidad')
     .notEmpty()
     .withMessage('La unidad es requerida')
-    .isIn(['metros', 'hectareas'])
+    .isIn(['metros', 'hectareas', 'kilometros'])
     .withMessage('Unidad inválida'),
 
   body('ubicacion')
@@ -226,6 +228,10 @@ exports.validateGanadoCreate = [
     .withMessage('La identificación del animal es requerida')
     .isLength({ max: 255 })
     .withMessage('La identificación no puede exceder los 255 caracteres'),
+  body('cantidad')
+    .optional()
+    .isInt({ min: 1, max: 1000 })
+    .withMessage('La cantidad del lote debe ser un número entero entre 1 y 1000'),
 ];
 
 // Validador exclusivo para ACTUALIZAR (identificacion opcional)
@@ -234,6 +240,10 @@ exports.validateGanadoUpdate = [
     .optional({ checkFalsy: true })
     .isLength({ max: 255 })
     .withMessage('La identificación no puede exceder los 255 caracteres'),
+  body('cantidad')
+    .optional()
+    .isInt({ min: 1, max: 1000 })
+    .withMessage('La cantidad del lote debe ser un número entero entre 1 y 1000'),
 ];
 
 // Campos comunes a crear y actualizar
@@ -257,16 +267,16 @@ const validateGanadoCommon = [
 
   body('proposito')
     .optional({ checkFalsy: true })
-    .isIn(['leche', 'huevos', 'carne', 'doble_proposito', 'reproduccion'])
+    .isIn(['leche', 'huevos', 'carne', 'lana', 'doble_proposito', 'reproduccion'])
     .withMessage('Propósito inválido'),
 
   body('especie')
-    .if(body('tipo').equals('oviparo'))
+    .if((value, { req }) => req.body.tipo === 'oviparo' || req.body.tipo === 'avicola')
     .isIn(['gallina', 'pato', 'pavo', 'codorniz', 'ganso'])
     .withMessage('Seleccione una especie de ave válida'),
 
   body('proposito')
-    .if(body('tipo').equals('oviparo'))
+    .if((value, { req }) => req.body.tipo === 'oviparo' || req.body.tipo === 'avicola')
     .custom((proposito, { req }) => {
       const opciones = {
         gallina: ['huevos', 'carne', 'doble_proposito', 'reproduccion'],
@@ -282,9 +292,59 @@ const validateGanadoCommon = [
     }),
 
   body('raza')
-    .if(body('tipo').equals('oviparo'))
+    .if((value, { req }) => req.body.tipo === 'oviparo' || req.body.tipo === 'avicola')
     .notEmpty()
     .withMessage('Seleccione una raza o indique Criollo / Mestizo'),
+
+  body('proposito')
+    .if(body('tipo').equals('caprino'))
+    .custom((proposito) => {
+      if (!Object.prototype.hasOwnProperty.call(RAZAS_POR_PROPOSITO_CAPRINO, proposito)) {
+        throw new Error('Seleccione un propósito caprino válido');
+      }
+      return true;
+    }),
+
+  body('raza')
+    .if(body('tipo').equals('caprino'))
+    .notEmpty()
+    .withMessage('Seleccione una raza caprina'),
+
+  body('raza')
+    .if(body('tipo').equals('caprino'))
+    .if((value, { req }) => req.method !== 'PUT')
+    .custom((raza, { req }) => {
+      const razas = RAZAS_POR_PROPOSITO_CAPRINO[req.body.proposito];
+      if (!razas || !razas.includes(raza)) {
+        throw new Error('La raza no corresponde al propósito caprino seleccionado');
+      }
+      return true;
+    }),
+
+  body('proposito')
+    .if(body('tipo').equals('ovino'))
+    .custom((proposito) => {
+      if (!Object.prototype.hasOwnProperty.call(RAZAS_POR_PROPOSITO_OVINO, proposito)) {
+        throw new Error('Seleccione un propósito ovino válido');
+      }
+      return true;
+    }),
+
+  body('raza')
+    .if(body('tipo').equals('ovino'))
+    .notEmpty()
+    .withMessage('Seleccione una raza ovina'),
+
+  body('raza')
+    .if(body('tipo').equals('ovino'))
+    .if((value, { req }) => req.method !== 'PUT')
+    .custom((raza, { req }) => {
+      const razas = RAZAS_POR_PROPOSITO_OVINO[req.body.proposito];
+      if (!razas || !razas.includes(raza)) {
+        throw new Error('La raza no corresponde al propósito ovino seleccionado');
+      }
+      return true;
+    }),
 
   body('produccionEstimadaDiaria')
     .optional({ checkFalsy: true })
@@ -296,6 +356,7 @@ const validateGanadoCommon = [
     .withMessage('Fecha de nacimiento inválida'),
 
   body('sexo')
+    .optional({ nullable: true, checkFalsy: true })
     .isIn(['macho', 'hembra'])
     .withMessage('Sexo inválido'),
 

@@ -1,5 +1,10 @@
 const { Cultivo, Usuario, Registro, Lote } = require('../models');
 const { Op } = require('sequelize');
+const {
+  calculatePolygonAreaSquareMeters,
+  convertSquareMetersToArea,
+  convertAreaToSquareMeters,
+} = require('../utils/geoSpatial');
 
 exports.obtenerCultivos = async (req, res) => {
   try {
@@ -120,6 +125,13 @@ exports.crearCultivo = async (req, res) => {
       datosCultivo.ubicacion = lote.nombre;
     }
 
+    const unidadElegida = datosCultivo.unidad || 'hectareas';
+    const loteAreaM2 = calculatePolygonAreaSquareMeters(lote.geometria);
+    if (loteAreaM2 > 0) {
+      datosCultivo.area = convertSquareMetersToArea(loteAreaM2, unidadElegida);
+      datosCultivo.unidad = unidadElegida;
+    }
+
     if (!datosCultivo.fechaCosechaEstimada && datosCultivo.fechaSiembra) {
       const fechaSiembra = new Date(datosCultivo.fechaSiembra);
       let mesesMaduracion = 3;
@@ -176,25 +188,50 @@ exports.actualizarCultivo = async (req, res) => {
       });
     }
 
-    if (req.body.loteId && req.body.loteId !== cultivo.loteId) {
-      const lote = await Lote.findOne({
+    let loteObjetivo = null;
+    const loteIdObjetivo = req.body.loteId || cultivo.loteId;
+
+    if (req.body.loteId && Number(req.body.loteId) !== Number(cultivo.loteId)) {
+      loteObjetivo = await Lote.findOne({
         where: {
           id: req.body.loteId,
           ...(req.usuario && req.usuario.fincaId ? { fincaId: req.usuario.fincaId } : {}),
           tipo: 'agricultura'
         }
       });
-      if (!lote) {
+      if (!loteObjetivo) {
         return res.status(400).json({
           success: false,
           message: 'El nuevo lote seleccionado no existe o no es de tipo agricultura.'
         });
       }
+    } else if (loteIdObjetivo) {
+      loteObjetivo = await Lote.findOne({
+        where: {
+          id: loteIdObjetivo,
+          ...(req.usuario && req.usuario.fincaId ? { fincaId: req.usuario.fincaId } : {}),
+        }
+      });
+    }
+
+    const unidadDestino = req.body.unidad || cultivo.unidad;
+    const loteCambiado = req.body.loteId !== undefined && Number(req.body.loteId) !== Number(cultivo.loteId);
+    const unidadCambiada = req.body.unidad !== undefined && req.body.unidad !== cultivo.unidad;
+    const areaCambiada = req.body.area !== undefined && Number(req.body.area) !== Number(cultivo.area);
+    const loteAreaM2 = loteObjetivo ? calculatePolygonAreaSquareMeters(loteObjetivo.geometria) : 0;
+
+    if (loteAreaM2 > 0 && (loteCambiado || unidadCambiada || areaCambiada)) {
+      req.body.area = convertSquareMetersToArea(loteAreaM2, unidadDestino);
+    } else if (unidadCambiada && !loteCambiado) {
+      const areaActualM2 = convertAreaToSquareMeters(cultivo.area, cultivo.unidad);
+      if (areaActualM2 > 0) {
+        req.body.area = convertSquareMetersToArea(areaActualM2, unidadDestino);
+      }
     }
 
     let cambiosCultivo = [];
     const camposPermitidosCultivo = [
-      'nombre', 'tipo', 'variedad', 'areaHectareas', 'ubicacion', 
+      'nombre', 'tipo', 'variedad', 'area', 'unidad', 'ubicacion', 
       'estado', 'fechaSiembra', 'fechaCosechaEstimada', 'observaciones', 'loteId'
     ];
 

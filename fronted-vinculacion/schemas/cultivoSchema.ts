@@ -11,7 +11,7 @@ export const cultivoSchema = z.object({
   area: z
     .number({ message: 'El área debe ser un número' })
     .positive('El área debe ser un valor positivo mayor a cero'),
-  unidad: z.enum(['metros', 'hectareas'], {
+  unidad: z.enum(['metros', 'hectareas', 'kilometros'], {
     message: 'Unidad no válida',
   }),
   ubicacion: z

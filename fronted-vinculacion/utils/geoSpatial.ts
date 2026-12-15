@@ -179,6 +179,80 @@ export function calculateCentroid(coords: Coordinate[]): Coordinate {
   return [cx / count, cy / count];
 }
 
+export type AreaUnit = 'metros' | 'hectareas' | 'kilometros';
+
+const AREA_UNIT_FACTORS: Record<AreaUnit, number> = {
+  metros: 1,
+  hectareas: 10000,
+  kilometros: 1000000,
+};
+
+const AREA_UNIT_DECIMALS: Record<AreaUnit, number> = {
+  metros: 2,
+  hectareas: 4,
+  kilometros: 6,
+};
+
+/**
+ * Calcula el área geodésica en metros cuadrados (m²) de un polígono GeoJSON
+ */
+export function calculatePolygonAreaSquareMeters(geoJson: unknown): number {
+  const coords = extractPolygonCoordinates(geoJson);
+  if (!coords || coords.length < 4) return 0;
+
+  const EARTH_RADIUS = 6378137;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  let total = 0;
+
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p1 = coords[i];
+    const p2 = coords[i + 1];
+    total +=
+      toRad(p2[0] - p1[0]) *
+      (2 + Math.sin(toRad(p1[1])) + Math.sin(toRad(p2[1])));
+  }
+
+  return Math.abs((total * EARTH_RADIUS * EARTH_RADIUS) / 2);
+}
+
+/**
+ * Convierte una superficie en m² a la unidad solicitada manteniendo la superficie real
+ */
+export function convertSquareMetersToArea(areaM2: number, unidad: AreaUnit = 'hectareas'): number {
+  if (!Number.isFinite(areaM2) || areaM2 <= 0) return 0;
+  const factor = AREA_UNIT_FACTORS[unidad] || AREA_UNIT_FACTORS.hectareas;
+  const decimals = AREA_UNIT_DECIMALS[unidad] ?? 4;
+  const converted = areaM2 / factor;
+  const pow = Math.pow(10, decimals);
+  return Math.round(converted * pow) / pow;
+}
+
+/**
+ * Convierte un valor de área en su unidad actual a metros cuadrados (m²)
+ */
+export function convertAreaToSquareMeters(area: number, unidad: AreaUnit = 'hectareas'): number {
+  const numericArea = Number(area);
+  if (!Number.isFinite(numericArea) || numericArea <= 0) return 0;
+  const factor = AREA_UNIT_FACTORS[unidad] || AREA_UNIT_FACTORS.hectareas;
+  return numericArea * factor;
+}
+
+/**
+ * Etiqueta legible para la unidad de superficie
+ */
+export function formatAreaUnitLabel(unidad?: string): string {
+  switch (unidad) {
+    case 'metros':
+      return 'm²';
+    case 'hectareas':
+      return 'ha';
+    case 'kilometros':
+      return 'km²';
+    default:
+      return unidad || '';
+  }
+}
+
 /**
  * Calcula el Bounding Box de un polígono
  */
@@ -777,7 +851,8 @@ export function obtenerDetalleLote(lote: any): {
         lote.cultivos.length > 1 ? 's' : ''
       })`,
       items: lote.cultivos.map(
-        (c: any) => `${c.nombre} (${c.tipo || 'cultivo'}) - ${c.area || ''} ${c.unidad || ''}`
+        (c: any) =>
+          `${c.nombre} (${c.tipo || 'cultivo'}) - ${c.area ? Number(c.area) : ''} ${formatAreaUnitLabel(c.unidad)}`
       ),
     };
   }
