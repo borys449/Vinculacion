@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useState, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -13,14 +13,40 @@ import Input from '@/components/ui/Input';
 import { Select } from '@/components/ui/Input';
 import { usuarioService } from '@/services/usuario.service';
 import { Usuario } from '@/services/auth.service';
-import { FiEdit, FiTrash2, FiKey, FiEye, FiEyeOff, FiUserPlus } from 'react-icons/fi';
+import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
+import { FiEdit, FiTrash2, FiKey, FiEye, FiEyeOff } from 'react-icons/fi';
 import { format } from 'date-fns';
 
-export default function UsuariosPage() {
+function UsuariosContent() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const paramFincaId = searchParams.get('fincaId');
 
-  // Redirección de seguridad: Exclusivo para administradores
+  const resolverFincaId = useCallback((): number | null => {
+    if (paramFincaId) {
+      const parsed = Number(paramFincaId);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        setFincaActivaId(parsed);
+        return parsed;
+      }
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  }, [paramFincaId]);
+
+  const [fincaIdActual, setFincaIdActual] = useState<number | null>(() => {
+    if (paramFincaId && !Number.isNaN(Number(paramFincaId)) && Number(paramFincaId) > 0) {
+      return Number(paramFincaId);
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  });
+
+  useEffect(() => {
+    setFincaIdActual(resolverFincaId());
+  }, [resolverFincaId]);
+
   useEffect(() => {
     if (!authLoading) {
       if (!user) {
@@ -64,24 +90,32 @@ export default function UsuariosPage() {
   });
   const [newPassword, setNewPassword] = useState('');
 
-  async function fetchUsuarios() {
+  const fetchUsuarios = useCallback(async () => {
     try {
-      const response = await usuarioService.getAll();
+      setLoading(true);
+      const response = await usuarioService.getAll(fincaIdActual);
       if (response.success) {
-        setUsuarios(response.data);
+        const lista = Array.isArray(response.data) ? response.data : [];
+        const filtrados = fincaIdActual
+          ? lista.filter((u: Usuario) => !u.fincaId || Number(u.fincaId) === Number(fincaIdActual))
+          : lista;
+        setUsuarios(filtrados);
+      } else {
+        setUsuarios([]);
       }
     } catch (error) {
       console.error('Error fetching usuarios:', error);
+      setUsuarios([]);
     } finally {
       setLoading(false);
     }
-  }
+  }, [fincaIdActual]);
 
   useEffect(() => {
     if (!authLoading && user && user.tipo === 'administrador') {
-      fetchUsuarios();
+      void fetchUsuarios();
     }
-  }, [authLoading, user]);
+  }, [authLoading, user, fincaIdActual, fetchUsuarios]);
 
   const handleCrearUsuario = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,8 +132,11 @@ export default function UsuariosPage() {
 
     setCrearLoading(true);
     try {
-      await usuarioService.createOperador(nuevoUsuario);
-      fetchUsuarios();
+      await usuarioService.createOperador(
+        { ...nuevoUsuario, ...(fincaIdActual ? { fincaId: fincaIdActual } : {}) },
+        fincaIdActual
+      );
+      await fetchUsuarios();
       setCrearModalOpen(false);
       setNuevoUsuario({
         nombre: '',
@@ -113,7 +150,7 @@ export default function UsuariosPage() {
       });
       setShowPassword(false);
       setShowConfirmPassword(false);
-      alert('Usuario creado y vinculado a la finca exitosamente');
+      alert('Usuario creado y vinculado a la finca activa exitosamente');
     } catch (err: any) {
       setCrearError(err.response?.data?.message || err.message || 'Error al crear usuario');
     } finally {
@@ -126,8 +163,8 @@ export default function UsuariosPage() {
     if (!editingUsuario) return;
 
     try {
-      await usuarioService.update(editingUsuario.id, formData);
-      fetchUsuarios();
+      await usuarioService.update(editingUsuario.id, formData, fincaIdActual);
+      await fetchUsuarios();
       handleCloseModal();
     } catch (error) {
       console.error('Error updating usuario:', error);
@@ -137,8 +174,8 @@ export default function UsuariosPage() {
   const handleDelete = async (id: number) => {
     if (confirm('¿Está seguro de desactivar este usuario?')) {
       try {
-        await usuarioService.delete(id);
-        fetchUsuarios();
+        await usuarioService.delete(id, fincaIdActual);
+        await fetchUsuarios();
       } catch (error) {
         console.error('Error deleting usuario:', error);
       }
@@ -169,7 +206,7 @@ export default function UsuariosPage() {
     if (!editingUsuario) return;
 
     try {
-      await usuarioService.changePassword(editingUsuario.id, newPassword);
+      await usuarioService.changePassword(editingUsuario.id, newPassword, fincaIdActual);
       alert('Contraseña actualizada exitosamente');
       setPasswordModalOpen(false);
       setEditingUsuario(null);
@@ -200,7 +237,7 @@ export default function UsuariosPage() {
     {
       key: 'area',
       label: 'Área',
-      render: (value: string) => value ? value.charAt(0).toUpperCase() + value.slice(1) : '-',
+      render: (value: string) => (value ? value.charAt(0).toUpperCase() + value.slice(1) : '-'),
     },
     {
       key: 'tipo',
@@ -233,7 +270,7 @@ export default function UsuariosPage() {
     {
       key: 'fechaRegistro',
       label: 'Registro',
-      render: (value: string) => value ? format(new Date(value), 'dd/MM/yyyy') : 'N/A',
+      render: (value: string) => (value ? format(new Date(value), 'dd/MM/yyyy') : 'N/A'),
     },
     {
       key: 'acciones',
@@ -266,8 +303,7 @@ export default function UsuariosPage() {
     },
   ];
 
-  // Pantalla de carga mientras valida permisos de administrador
-  if (authLoading || (!user || user.tipo !== 'administrador')) {
+  if (authLoading || !user || user.tipo !== 'administrador') {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gray-50">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>
@@ -280,7 +316,7 @@ export default function UsuariosPage() {
       <DashboardLayout>
         <Card
           title="Gestión de Usuarios"
-          subtitle="Administra los usuarios del sistema (Solo Administradores)"
+          subtitle="Administra los usuarios vinculados a la finca activa (Solo Administradores)"
         >
           {loading ? (
             <div className="flex justify-center py-8">
@@ -291,10 +327,10 @@ export default function UsuariosPage() {
               <div className="mb-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-green-50 border border-green-200 p-4 rounded-xl">
                 <div>
                   <p className="text-sm font-semibold text-green-900">
-                    Administración de Usuarios y Roles de la Finca
+                    Administración de Usuarios y Roles de la Finca Activa
                   </p>
                   <p className="text-xs text-green-700">
-                    Crea y gestiona los trabajadores y administradores de tu finca asignándoles su área productiva (Ganadería, Agricultura o Administración).
+                    Crea y gestiona los trabajadores y administradores de tu finca activa asignándoles su área productiva (Ganadería, Agricultura o Administración).
                   </p>
                 </div>
                 <Button variant="primary" onClick={() => setCrearModalOpen(true)}>
@@ -306,7 +342,6 @@ export default function UsuariosPage() {
           )}
         </Card>
 
-        {/* Modal de edición */}
         <Modal
           isOpen={modalOpen}
           onClose={handleCloseModal}
@@ -318,9 +353,7 @@ export default function UsuariosPage() {
               <Input
                 label="Nombre Completo"
                 value={formData.nombre}
-                onChange={(e) =>
-                  setFormData({ ...formData, nombre: e.target.value })
-                }
+                onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
                 required
               />
 
@@ -328,27 +361,21 @@ export default function UsuariosPage() {
                 label="Email"
                 type="email"
                 value={formData.email}
-                onChange={(e) =>
-                  setFormData({ ...formData, email: e.target.value })
-                }
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                 required
               />
 
               <Input
                 label="Teléfono"
                 value={formData.telefono}
-                onChange={(e) =>
-                  setFormData({ ...formData, telefono: e.target.value })
-                }
+                onChange={(e) => setFormData({ ...formData, telefono: e.target.value })}
                 required
               />
 
               <Select
                 label="Área"
                 value={formData.area}
-                onChange={(e) =>
-                  setFormData({ ...formData, area: e.target.value })
-                }
+                onChange={(e) => setFormData({ ...formData, area: e.target.value })}
                 options={[
                   { value: 'cultivos', label: 'Cultivos' },
                   { value: 'ganaderia', label: 'Ganadería' },
@@ -360,9 +387,7 @@ export default function UsuariosPage() {
               <Select
                 label="Tipo de Usuario"
                 value={formData.tipo}
-                onChange={(e) =>
-                  setFormData({ ...formData, tipo: e.target.value })
-                }
+                onChange={(e) => setFormData({ ...formData, tipo: e.target.value })}
                 options={[
                   { value: 'trabajador', label: 'Trabajador' },
                   { value: 'administrador', label: 'Administrador' },
@@ -388,11 +413,7 @@ export default function UsuariosPage() {
             </div>
 
             <div className="flex justify-end space-x-3 pt-4">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={handleCloseModal}
-              >
+              <Button type="button" variant="secondary" onClick={handleCloseModal}>
                 Cancelar
               </Button>
               <Button type="submit" variant="primary">
@@ -402,7 +423,6 @@ export default function UsuariosPage() {
           </form>
         </Modal>
 
-        {/* Modal de cambio de contraseña */}
         <Modal
           isOpen={passwordModalOpen}
           onClose={() => {
@@ -447,7 +467,7 @@ export default function UsuariosPage() {
             </div>
           </form>
         </Modal>
-        {/* Modal Crear Usuario */}
+
         <Modal
           isOpen={crearModalOpen}
           onClose={() => setCrearModalOpen(false)}
@@ -505,7 +525,12 @@ export default function UsuariosPage() {
                   setNuevoUsuario((prev) => ({
                     ...prev,
                     tipo: nuevoTipo,
-                    area: nuevoTipo === 'administrador' ? 'administracion' : prev.area === 'administracion' ? 'ganaderia' : prev.area,
+                    area:
+                      nuevoTipo === 'administrador'
+                        ? 'administracion'
+                        : prev.area === 'administracion'
+                        ? 'ganaderia'
+                        : prev.area,
                   }));
                 }}
                 options={[
@@ -551,7 +576,9 @@ export default function UsuariosPage() {
                 label="Confirmar Contraseña"
                 type={showConfirmPassword ? 'text' : 'password'}
                 value={nuevoUsuario.confirmPassword}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, confirmPassword: e.target.value })}
+                onChange={(e) =>
+                  setNuevoUsuario({ ...nuevoUsuario, confirmPassword: e.target.value })
+                }
                 placeholder="Repite la contraseña"
                 required
                 rightElement={
@@ -562,7 +589,11 @@ export default function UsuariosPage() {
                     title={showConfirmPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
                     tabIndex={-1}
                   >
-                    {showConfirmPassword ? <FiEyeOff className="h-4 w-4" /> : <FiEye className="h-4 w-4" />}
+                    {showConfirmPassword ? (
+                      <FiEyeOff className="h-4 w-4" />
+                    ) : (
+                      <FiEye className="h-4 w-4" />
+                    )}
                   </button>
                 }
               />
@@ -580,5 +611,19 @@ export default function UsuariosPage() {
         </Modal>
       </DashboardLayout>
     </ProtectedRoute>
+  );
+}
+
+export default function UsuariosPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center min-h-screen bg-gray-50">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>
+        </div>
+      }
+    >
+      <UsuariosContent />
+    </Suspense>
   );
 }

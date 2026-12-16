@@ -9,9 +9,22 @@ const normalizarNombreCultivo = (nombre) => String(nombre || '')
   .replace(/\s+/g, ' ')
   .toLocaleLowerCase('es');
 
+const resolverFincaId = (req) => {
+  const desdeReq =
+    req.query?.fincaId ??
+    req.body?.fincaId ??
+    req.headers?.['x-finca-id'];
+  if (desdeReq !== undefined && desdeReq !== null && String(desdeReq).trim() !== '') {
+    const parsed = Number(desdeReq);
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return req.usuario && req.usuario.fincaId ? Number(req.usuario.fincaId) : null;
+};
+
 const buscarCultivoPermitido = async (req, cultivoId) => {
   const where = { id: cultivoId };
-  if (req.usuario?.fincaId) where.fincaId = req.usuario.fincaId;
+  const fincaId = resolverFincaId(req);
+  if (fincaId) where.fincaId = fincaId;
   return Cultivo.findOne({ where });
 };
 
@@ -28,8 +41,8 @@ exports.obtenerHistorialCosechas = async (req, res) => {
 
     const nombreNormalizado = normalizarNombreCultivo(nombre);
     const dondeCultivo = { nombreNormalizado };
-    if (req.usuario?.fincaId) dondeCultivo.fincaId = req.usuario.fincaId;
-    else if (req.usuario?.tipo === 'administrador' && req.query.fincaId) dondeCultivo.fincaId = Number(req.query.fincaId);
+    const fincaId = resolverFincaId(req);
+    if (fincaId) dondeCultivo.fincaId = fincaId;
 
     const cosechas = await Cosecha.findAll({
       where: { estado: 'culminada', ...(dondeCultivo.fincaId !== undefined ? { fincaId: dondeCultivo.fincaId } : {}) },
@@ -160,7 +173,8 @@ exports.registrarCosecha = async (req, res) => {
 exports.actualizarCosecha = async (req, res) => {
   try {
     const where = { id: req.params.cosechaId };
-    if (req.usuario?.fincaId) where.fincaId = req.usuario.fincaId;
+    const fincaId = resolverFincaId(req);
+    if (fincaId) where.fincaId = fincaId;
     const cosecha = await Cosecha.findOne({ where });
     if (!cosecha) return res.status(404).json({ success: false, message: 'Cosecha no encontrada en esta finca' });
     if (cosecha.estado !== 'en_curso') return res.status(409).json({ success: false, message: 'Solo se puede actualizar una cosecha en curso' });
@@ -193,7 +207,8 @@ exports.actualizarCosecha = async (req, res) => {
 exports.solicitarCierreCosecha = async (req, res) => {
   try {
     const where = { id: req.params.cosechaId };
-    if (req.usuario?.fincaId) where.fincaId = req.usuario.fincaId;
+    const fincaId = resolverFincaId(req);
+    if (fincaId) where.fincaId = fincaId;
     const cosecha = await Cosecha.findOne({ where });
     if (!cosecha) return res.status(404).json({ success: false, message: 'Cosecha no encontrada en esta finca' });
     if (cosecha.estado !== 'en_curso') {

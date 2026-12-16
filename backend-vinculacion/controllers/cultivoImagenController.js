@@ -2,9 +2,22 @@ const { Cultivo, CultivoImagen, Lote } = require('../models');
 const { saveCultivoImage, getCultivoImagePath } = require('../utils/cultivoImage');
 const fs = require('node:fs/promises');
 
+const resolverFincaId = (req) => {
+  const desdeReq =
+    req.query?.fincaId ??
+    req.body?.fincaId ??
+    req.headers?.['x-finca-id'];
+  if (desdeReq !== undefined && desdeReq !== null && String(desdeReq).trim() !== '') {
+    const parsed = Number(desdeReq);
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return req.usuario && req.usuario.fincaId ? Number(req.usuario.fincaId) : null;
+};
+
 const buscarCultivoPermitido = async (req, cultivoId) => {
   const where = { id: cultivoId };
-  if (req.usuario?.fincaId) where.fincaId = req.usuario.fincaId;
+  const fincaId = resolverFincaId(req);
+  if (fincaId) where.fincaId = fincaId;
   const cultivo = await Cultivo.findOne({
     where,
     include: [{ model: Lote, as: 'lote', attributes: ['id', 'nombre', 'tipo'] }],
@@ -101,14 +114,15 @@ exports.agregarImagenCultivo = async (req, res) => {
 exports.obtenerArchivoImagen = async (req, res) => {
   try {
     const where = { id: req.params.imagenId };
-    if (req.usuario?.fincaId) where.fincaId = req.usuario.fincaId;
+    const fincaId = resolverFincaId(req);
+    if (fincaId) where.fincaId = fincaId;
     const imagen = await CultivoImagen.findOne({
       where,
       include: [{
         model: Cultivo,
         as: 'cultivo',
         required: true,
-        where: req.usuario?.fincaId ? { fincaId: req.usuario.fincaId } : {},
+        where: fincaId ? { fincaId } : {},
         include: [{ model: Lote, as: 'lote', required: true, where: { tipo: 'agricultura' } }],
       }],
     });

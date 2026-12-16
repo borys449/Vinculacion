@@ -1,6 +1,38 @@
-const { Lote, Usuario, Registro, Cultivo, Ganado } = require('../models');
+const { Lote, Usuario, Registro, Cultivo, Ganado, Finca } = require('../models');
+const {
+  clampAndAdaptPolygonToFincaAndLotes,
+  extractPolygonCoordinates,
+  calculatePolygonAreaSquareMeters,
+  convertSquareMetersToArea,
+  convertAreaToSquareMeters,
+} = require('../utils/geoSpatial');
 
-// Función auxiliar para validar permisos según la rama (agricultura vs ganadería)
+const UNIDADES_AREA_VALIDAS = ['metros', 'hectareas', 'kilometros'];
+const normalizarUnidadArea = (unidad) =>
+  UNIDADES_AREA_VALIDAS.includes(unidad) ? unidad : 'hectareas';
+
+const obtenerAreaLoteM2 = (lote) => {
+  const polyM2 = lote?.geometria ? calculatePolygonAreaSquareMeters(lote.geometria) : 0;
+  if (polyM2 > 0) return polyM2;
+  const areaNum = Number(lote?.area);
+  if (Number.isFinite(areaNum) && areaNum > 0) {
+    return convertAreaToSquareMeters(areaNum, lote.unidad || 'hectareas');
+  }
+  return 0;
+};
+
+const resolverFincaId = (req) => {
+  const desdeReq =
+    req?.query?.fincaId ??
+    req?.body?.fincaId ??
+    req?.headers?.['x-finca-id'];
+  if (desdeReq !== undefined && desdeReq !== null && String(desdeReq).trim() !== '') {
+    const parsed = Number(desdeReq);
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return req?.usuario && req.usuario.fincaId ? Number(req.usuario.fincaId) : null;
+};
+
 const puedeGestionarRama = (usuario, tipoLote) => {
   if (usuario.tipo === 'administrador') return true;
   if (usuario.area === 'cultivos' && tipoLote === 'agricultura') return true;
@@ -8,18 +40,26 @@ const puedeGestionarRama = (usuario, tipoLote) => {
   return false;
 };
 
-// @desc    Obtener todos los lotes de la finca (visibilidad cruzada)
-// @route   GET /api/lotes
-// @access  Private
 exports.obtenerLotes = async (req, res) => {
   try {
+    const fincaId = resolverFincaId(req);
     const lotes = await Lote.findAll({
-      where: { fincaId: req.usuario.fincaId },
+      where: fincaId ? { fincaId } : {},
       include: [
         {
           model: Usuario,
           as: 'creadoPor',
           attributes: ['id', 'nombre', 'tipo', 'area']
+        },
+        {
+          model: Cultivo,
+          as: 'cultivos',
+          attributes: ['id', 'nombre', 'tipo', 'area', 'unidad', 'estado']
+        },
+        {
+          model: Ganado,
+          as: 'ganado',
+          attributes: ['id', 'identificacion', 'tipo', 'raza', 'especie', 'proposito']
         }
       ],
       order: [['fechaRegistro', 'ASC']]
@@ -38,21 +78,29 @@ exports.obtenerLotes = async (req, res) => {
   }
 };
 
-// @desc    Obtener un lote por ID
-// @route   GET /api/lotes/:id
-// @access  Private
 exports.obtenerLote = async (req, res) => {
   try {
+    const fincaId = resolverFincaId(req);
     const lote = await Lote.findOne({
       where: {
         id: req.params.id,
-        fincaId: req.usuario.fincaId
+        ...(fincaId ? { fincaId } : {}),
       },
       include: [
         {
           model: Usuario,
           as: 'creadoPor',
           attributes: ['id', 'nombre', 'tipo', 'area']
+        },
+        {
+          model: Cultivo,
+          as: 'cultivos',
+          attributes: ['id', 'nombre', 'tipo', 'area', 'unidad', 'estado']
+        },
+        {
+          model: Ganado,
+          as: 'ganado',
+          attributes: ['id', 'identificacion', 'tipo', 'raza', 'especie', 'proposito']
         }
       ]
     });
@@ -76,17 +124,14 @@ exports.obtenerLote = async (req, res) => {
   }
 };
 
-// @desc    Crear un nuevo lote
-// @route   POST /api/lotes
-// @access  Private
 exports.crearLote = async (req, res) => {
   try {
-    const { nombre, tipo, geometria } = req.body;
+    const { nombre, tipo, geometria, area, unidad } = req.body;
 
-    if (!nombre || !tipo || !geometria) {
+    if (!nombre || !tipo) {
       return res.status(400).json({
         success: false,
-        message: 'Nombre, tipo de rama (agricultura/ganaderia) y geometría GeoJSON son obligatorios.'
+        message: 'Nombre y tipo de rama (agricultura/ganaderia) son obligatorios.'
       });
     }
 
@@ -97,7 +142,6 @@ exports.crearLote = async (req, res) => {
       });
     }
 
-    // Regla de negocio: Agricultores y ganaderos solo gestionan su propia rama
     if (!puedeGestionarRama(req.usuario, tipo)) {
       return res.status(403).json({
         success: false,
@@ -105,11 +149,89 @@ exports.crearLote = async (req, res) => {
       });
     }
 
+    const fincaIdObjetivo = resolverFincaId(req);
+    const finca =
+      fincaIdObjetivo && Finca && typeof Finca.findByPk === 'function'
+        ? await Finca.findByPk(fincaIdObjetivo)
+        : null;
+    const nombreFinca = finca?.nombre || null;
+    const esModoBasico = finca?.modoGestion === 'basico';
+
+    let geometriaFinal = geometria || null;
+    let unidadFinal = normalizarUnidadArea(unidad || finca?.unidadArea || 'hectareas');
+    let areaFinal = null;
+
+    if (esModoBasico) {
+      const areaNum = Number(area);
+      if (!Number.isFinite(areaNum) || areaNum <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'En Modo Básico debes indicar el tamaño estimado del lote (mayor a 0).'
+        });
+      }
+
+      const fincaAreaM2 = convertAreaToSquareMeters(
+        finca.areaTotal,
+        finca.unidadArea || 'hectareas'
+      );
+      const lotesExistentes = await Lote.findAll({ where: { fincaId: fincaIdObjetivo } });
+      const ocupadoM2 = lotesExistentes.reduce((acc, l) => acc + obtenerAreaLoteM2(l), 0);
+      const nuevoLoteM2 = convertAreaToSquareMeters(areaNum, unidadFinal);
+
+      if (fincaAreaM2 > 0 && ocupadoM2 + nuevoLoteM2 > fincaAreaM2 + 1e-3) {
+        const disponibleEnUnidadFinca = convertSquareMetersToArea(
+          Math.max(0, fincaAreaM2 - ocupadoM2),
+          finca.unidadArea || 'hectareas'
+        );
+        return res.status(400).json({
+          success: false,
+          message: `El lote supera el espacio disponible de la finca (${disponibleEnUnidadFinca} ${finca.unidadArea || 'hectareas'} disponibles). Amplía el tamaño de la finca o reduce el lote.`
+        });
+      }
+
+      geometriaFinal = null;
+      areaFinal = areaNum;
+    } else {
+      if (!geometria) {
+        return res.status(400).json({
+          success: false,
+          message: 'Nombre, tipo de rama (agricultura/ganaderia) y geometría GeoJSON son obligatorios.'
+        });
+      }
+
+      if (fincaIdObjetivo) {
+        const fincaCoords = finca ? extractPolygonCoordinates(finca.poligonoPerimetro) : null;
+        const lotesExistentes = await Lote.findAll({ where: { fincaId: fincaIdObjetivo } });
+
+        const rawCoords = extractPolygonCoordinates(geometria);
+        if (rawCoords) {
+          const adaptedCoords = clampAndAdaptPolygonToFincaAndLotes(rawCoords, fincaCoords, lotesExistentes);
+          geometriaFinal = {
+            type: 'Feature',
+            properties: (geometria && geometria.properties) || {},
+            geometry: {
+              type: 'Polygon',
+              coordinates: [adaptedCoords]
+            }
+          };
+        }
+      }
+
+      const areaCalculadaM2 = calculatePolygonAreaSquareMeters(geometriaFinal);
+      if (areaCalculadaM2 > 0) {
+        areaFinal = convertSquareMetersToArea(areaCalculadaM2, unidadFinal);
+      } else if (Number.isFinite(Number(area)) && Number(area) > 0) {
+        areaFinal = Number(area);
+      }
+    }
+
     const nuevoLote = await Lote.create({
       nombre,
       tipo,
-      geometria,
-      fincaId: req.usuario.fincaId,
+      geometria: geometriaFinal,
+      area: areaFinal,
+      unidad: unidadFinal,
+      fincaId: fincaIdObjetivo,
       creadoPorId: req.usuario.id
     });
 
@@ -117,13 +239,13 @@ exports.crearLote = async (req, res) => {
       ? 'Rol: administrador'
       : `Rol: ${req.usuario.tipo}, Área: ${req.usuario.area}`;
 
-    // Registrar en la Bitácora con autoría, rol y usuario
+    const sufijoFinca = nombreFinca ? ` en la finca '${nombreFinca}'` : '';
     await Registro.create({
       tipo: 'lote',
       categoria: 'Creación de Lote',
-      descripcion: `El usuario ${req.usuario.nombre} (${rolInfo}) creó el lote '${nuevoLote.nombre}' asignado a la rama de ${nuevoLote.tipo}.`,
+      descripcion: `El usuario ${req.usuario.nombre} (${rolInfo}) creó el lote '${nuevoLote.nombre}' asignado a la rama de ${nuevoLote.tipo}${sufijoFinca}.`,
       fecha: new Date(),
-      fincaId: req.usuario.fincaId,
+      fincaId: fincaIdObjetivo,
       loteId: nuevoLote.id,
       registradoPorId: req.usuario.id
     });
@@ -141,17 +263,19 @@ exports.crearLote = async (req, res) => {
   }
 };
 
-// @desc    Actualizar un lote
-// @route   PUT /api/lotes/:id
-// @access  Private
 exports.actualizarLote = async (req, res) => {
   try {
-    const lote = await Lote.findOne({
+    const fincaIdReq = resolverFincaId(req);
+    let lote = await Lote.findOne({
       where: {
         id: req.params.id,
-        fincaId: req.usuario.fincaId
+        ...(fincaIdReq ? { fincaId: fincaIdReq } : {}),
       }
     });
+
+    if (!lote && req.usuario.tipo === 'administrador') {
+      lote = await Lote.findByPk(req.params.id);
+    }
 
     if (!lote) {
       return res.status(404).json({
@@ -160,7 +284,6 @@ exports.actualizarLote = async (req, res) => {
       });
     }
 
-    // Validar permisos sobre la rama del lote
     if (!puedeGestionarRama(req.usuario, lote.tipo)) {
       return res.status(403).json({
         success: false,
@@ -175,6 +298,89 @@ exports.actualizarLote = async (req, res) => {
       });
     }
 
+    const fincaIdEfectivo = lote.fincaId || fincaIdReq || req.usuario.fincaId;
+    let nombreFinca = null;
+
+    if (fincaIdEfectivo && Finca && typeof Finca.findByPk === 'function') {
+      const finca = await Finca.findByPk(fincaIdEfectivo);
+      nombreFinca = finca?.nombre || null;
+
+      if (finca?.modoGestion === 'basico') {
+        const unidadAnterior = normalizarUnidadArea(lote.unidad || finca.unidadArea || 'hectareas');
+        const unidadObjetivo = normalizarUnidadArea(
+          req.body.unidad || unidadAnterior
+        );
+        const areaAnteriorNum = Number(lote.area);
+        const areaObjetivo =
+          req.body.area !== undefined
+            ? Number(req.body.area)
+            : Number.isFinite(areaAnteriorNum) && areaAnteriorNum > 0
+              ? convertSquareMetersToArea(
+                  convertAreaToSquareMeters(areaAnteriorNum, unidadAnterior),
+                  unidadObjetivo
+                )
+              : NaN;
+
+        if (!Number.isFinite(areaObjetivo) || areaObjetivo <= 0) {
+          return res.status(400).json({
+            success: false,
+            message: 'En Modo Básico la medida estimada del lote debe ser mayor a 0.'
+          });
+        }
+
+        const fincaAreaM2 = convertAreaToSquareMeters(
+          finca.areaTotal,
+          finca.unidadArea || 'hectareas'
+        );
+        const lotesExistentes = await Lote.findAll({ where: { fincaId: fincaIdEfectivo } });
+        const ocupadoOtrosM2 = lotesExistentes
+          .filter((item) => Number(item.id) !== Number(lote.id))
+          .reduce((acc, item) => acc + obtenerAreaLoteM2(item), 0);
+        const nuevoLoteM2 = convertAreaToSquareMeters(areaObjetivo, unidadObjetivo);
+
+        if (fincaAreaM2 > 0 && ocupadoOtrosM2 + nuevoLoteM2 > fincaAreaM2 + 1e-3) {
+          return res.status(400).json({
+            success: false,
+            message: 'La actualización supera el espacio disponible de la finca. Amplía la finca o reduce el lote.'
+          });
+        }
+
+        req.body.area = areaObjetivo;
+        req.body.unidad = unidadObjetivo;
+        delete req.body.geometria;
+      } else if (req.body.geometria) {
+        const fincaCoords = finca ? extractPolygonCoordinates(finca.poligonoPerimetro) : null;
+        const lotesExistentes = await Lote.findAll({ where: { fincaId: fincaIdEfectivo } });
+        const rawCoords = extractPolygonCoordinates(req.body.geometria);
+        if (rawCoords) {
+          const adaptedCoords = clampAndAdaptPolygonToFincaAndLotes(rawCoords, fincaCoords, lotesExistentes, lote.id);
+          req.body.geometria = {
+            type: 'Feature',
+            properties: (req.body.geometria && req.body.geometria.properties) || {},
+            geometry: {
+              type: 'Polygon',
+              coordinates: [adaptedCoords]
+            }
+          };
+        }
+        const unidadDest = normalizarUnidadArea(
+          req.body.unidad || lote.unidad || finca?.unidadArea || 'hectareas'
+        );
+        const areaCalcM2 = calculatePolygonAreaSquareMeters(req.body.geometria);
+        if (areaCalcM2 > 0) {
+          req.body.area = convertSquareMetersToArea(areaCalcM2, unidadDest);
+          req.body.unidad = unidadDest;
+        }
+      } else if (req.body.unidad !== undefined) {
+        const unidadDest = normalizarUnidadArea(req.body.unidad);
+        const baseM2 = obtenerAreaLoteM2(lote);
+        if (baseM2 > 0) {
+          req.body.area = convertSquareMetersToArea(baseM2, unidadDest);
+        }
+        req.body.unidad = unidadDest;
+      }
+    }
+
     const datosAnteriores = `${lote.nombre} (${lote.tipo})`;
     await lote.update(req.body);
     await lote.reload();
@@ -183,13 +389,13 @@ exports.actualizarLote = async (req, res) => {
       ? 'Rol: administrador'
       : `Rol: ${req.usuario.tipo}, Área: ${req.usuario.area}`;
 
-    // Registrar en la Bitácora
+    const sufijoFinca = nombreFinca ? ` en la finca '${nombreFinca}'` : '';
     await Registro.create({
       tipo: 'lote',
       categoria: 'Actualización de Lote',
-      descripcion: `El usuario ${req.usuario.nombre} (${rolInfo}) actualizó el lote '${lote.nombre}' (${lote.tipo}). Estado previo: ${datosAnteriores}.`,
+      descripcion: `El usuario ${req.usuario.nombre} (${rolInfo}) actualizó el lote '${lote.nombre}' (${lote.tipo})${sufijoFinca}. Estado previo: ${datosAnteriores}.`,
       fecha: new Date(),
-      fincaId: req.usuario.fincaId,
+      fincaId: fincaIdEfectivo,
       loteId: lote.id,
       registradoPorId: req.usuario.id
     });
@@ -207,19 +413,16 @@ exports.actualizarLote = async (req, res) => {
   }
 };
 
-// @desc    Eliminar un lote
-// @route   DELETE /api/lotes/:id
-// @access  Private
 exports.eliminarLote = async (req, res) => {
   try {
+    const fincaIdReq = resolverFincaId(req);
     let lote = await Lote.findOne({
       where: {
         id: req.params.id,
-        fincaId: req.usuario.fincaId
+        ...(fincaIdReq ? { fincaId: fincaIdReq } : {}),
       }
     });
 
-    // Si es administrador y el lote fue creado por defecto o sin fincaId coincidente
     if (!lote && req.usuario.tipo === 'administrador') {
       lote = await Lote.findByPk(req.params.id);
     }
@@ -231,7 +434,6 @@ exports.eliminarLote = async (req, res) => {
       });
     }
 
-    // Validar permisos sobre la rama del lote
     if (!puedeGestionarRama(req.usuario, lote.tipo)) {
       return res.status(403).json({
         success: false,
@@ -242,9 +444,15 @@ exports.eliminarLote = async (req, res) => {
     const nombreLote = lote.nombre;
     const tipoLote = lote.tipo;
     const idLote = lote.id;
-    const fincaIdEfectivo = lote.fincaId || req.usuario.fincaId;
+    const fincaIdEfectivo = lote.fincaId || fincaIdReq || req.usuario.fincaId;
+    let nombreFinca = null;
+    if (fincaIdEfectivo && Finca && typeof Finca.findByPk === 'function') {
+      try {
+        const finca = await Finca.findByPk(fincaIdEfectivo);
+        nombreFinca = finca?.nombre || null;
+      } catch (e) {}
+    }
 
-    // Desvincular cultivos, ganado y registros asociados a este lote para evitar fallos por restricción RESTRICT de clave foránea
     if (Cultivo && typeof Cultivo.update === 'function') {
       try {
         await Cultivo.update({ loteId: null }, { where: { loteId: idLote } });
@@ -275,11 +483,11 @@ exports.eliminarLote = async (req, res) => {
       ? 'Rol: administrador'
       : `Rol: ${req.usuario.tipo}, Área: ${req.usuario.area}`;
 
-    // Registrar en la Bitácora
+    const sufijoFinca = nombreFinca ? ` en la finca '${nombreFinca}'` : '';
     await Registro.create({
       tipo: 'lote',
       categoria: 'Eliminación de Lote',
-      descripcion: `El usuario ${req.usuario.nombre} (${rolInfo}) eliminó el lote '${nombreLote}' de la rama ${tipoLote}.`,
+      descripcion: `El usuario ${req.usuario.nombre} (${rolInfo}) eliminó el lote '${nombreLote}' de la rama ${tipoLote}${sufijoFinca}.`,
       fecha: new Date(),
       fincaId: fincaIdEfectivo,
       registradoPorId: req.usuario.id

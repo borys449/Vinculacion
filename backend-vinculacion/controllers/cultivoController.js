@@ -1,5 +1,22 @@
 const { Cultivo, Usuario, Registro, Lote, Cosecha, CultivoImagen } = require('../models');
 const { Op } = require('sequelize');
+const {
+  calculatePolygonAreaSquareMeters,
+  convertSquareMetersToArea,
+  convertAreaToSquareMeters,
+} = require('../utils/geoSpatial');
+
+const resolverFincaId = (req) => {
+  const desdeReq =
+    req.query?.fincaId ??
+    req.body?.fincaId ??
+    req.headers?.['x-finca-id'];
+  if (desdeReq !== undefined && desdeReq !== null && String(desdeReq).trim() !== '') {
+    const parsed = Number(desdeReq);
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return req.usuario && req.usuario.fincaId ? Number(req.usuario.fincaId) : null;
+};
 
 const normalizarNombreCultivo = (nombre) => String(nombre || '')
   .normalize('NFD')
@@ -8,57 +25,32 @@ const normalizarNombreCultivo = (nombre) => String(nombre || '')
   .replace(/\s+/g, ' ')
   .toLocaleLowerCase('es');
 
-const calcularAreaLote = (geometria) => {
-  const shape = geometria?.type === 'Feature' ? geometria.geometry : geometria;
-  const earthRadius = 6378137;
-  const areaAnillo = (coordenadas = []) => {
-    if (!Array.isArray(coordenadas) || coordenadas.length < 3) return 0;
-    let suma = 0;
-    for (let i = 0; i < coordenadas.length; i += 1) {
-      const [longitud1, latitud1] = coordenadas[i];
-      const [longitud2, latitud2] = coordenadas[(i + 1) % coordenadas.length];
-      if (![longitud1, latitud1, longitud2, latitud2].every(Number.isFinite)) return 0;
-      const latitud1Rad = latitud1 * Math.PI / 180;
-      const latitud2Rad = latitud2 * Math.PI / 180;
-      suma += (longitud2 - longitud1) * Math.PI / 180 * (2 + Math.sin(latitud1Rad) + Math.sin(latitud2Rad));
-    }
-    return Math.abs(suma * earthRadius * earthRadius / 2);
-  };
-
-  let areaMetros = 0;
-  if (shape?.type === 'Polygon') {
-    const [exterior, ...huecos] = shape.coordinates || [];
-    areaMetros = Math.max(0, areaAnillo(exterior) - huecos.reduce((total, anillo) => total + areaAnillo(anillo), 0));
-  } else if (shape?.type === 'MultiPolygon') {
-    areaMetros = (shape.coordinates || []).reduce((total, poligono) => {
-      const [exterior, ...huecos] = poligono || [];
-      return total + Math.max(0, areaAnillo(exterior) - huecos.reduce((huecosTotal, anillo) => huecosTotal + areaAnillo(anillo), 0));
-    }, 0);
+const obtenerAreaLoteM2 = (lote) => {
+  const polyM2 = lote?.geometria ? calculatePolygonAreaSquareMeters(lote.geometria) : 0;
+  if (polyM2 > 0) return polyM2;
+  const areaNum = Number(lote?.area);
+  if (Number.isFinite(areaNum) && areaNum > 0) {
+    return convertAreaToSquareMeters(areaNum, lote.unidad || 'hectareas');
   }
-
-  if (!Number.isFinite(areaMetros) || areaMetros <= 0) {
-    throw new Error('No se pudo calcular el área del lote seleccionado desde su polígono.');
-  }
-
-  return areaMetros < 10000
-    ? { area: Number(areaMetros.toFixed(2)), unidad: 'metros' }
-    : { area: Number((areaMetros / 10000).toFixed(2)), unidad: 'hectareas' };
+  return 0;
 };
 
 exports.obtenerCultivos = async (req, res) => {
   try {
     const { search } = req.query;
-    let donde = {};
+    const fincaId = resolverFincaId(req);
+    const donde = {};
 
-    if (req.usuario && req.usuario.fincaId) {
-      donde.fincaId = req.usuario.fincaId;
+    if (fincaId) {
+      donde.fincaId = fincaId;
     }
 
     if (search) {
       const texto = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       donde[Op.or] = [
         { nombre: { [Op.iLike]: `%${texto}%` } },
-        { '$lote.nombre$': { [Op.iLike]: `%${texto}%` } }
+        { ubicacion: { [Op.iLike]: `%${texto}%` } },
+        { '$lote.nombre$': { [Op.iLike]: `%${texto}%` } },
       ];
     }
 
@@ -68,73 +60,93 @@ exports.obtenerCultivos = async (req, res) => {
         {
           model: Usuario,
           as: 'responsable',
-          attributes: ['id', 'nombre', 'email', 'area']
+          attributes: ['id', 'nombre', 'email', 'area'],
         },
         {
           model: Lote,
           as: 'lote',
-          attributes: ['id', 'nombre', 'tipo']
+          attributes: ['id', 'nombre', 'tipo'],
         },
       ],
-      order: [['fechaRegistro', 'DESC']]
+      order: [['fechaRegistro', 'DESC']],
     });
-    
+
     res.status(200).json({
       success: true,
       count: cultivos.length,
-      data: cultivos
+      data: cultivos,
     });
   } catch (error) {
     res.status(400).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
   }
 };
 
 exports.obtenerCultivo = async (req, res) => {
   try {
-    let donde = { id: req.params.id };
-    if (req.usuario && req.usuario.fincaId) {
-      donde.fincaId = req.usuario.fincaId;
+    const fincaId = resolverFincaId(req);
+    const donde = { id: req.params.id };
+    if (fincaId) {
+      donde.fincaId = fincaId;
+    }
+
+    const includes = [
+      {
+        model: Usuario,
+        as: 'responsable',
+        attributes: ['id', 'nombre', 'email', 'area'],
+      },
+      {
+        model: Lote,
+        as: 'lote',
+        attributes: ['id', 'nombre', 'tipo'],
+      },
+    ];
+
+    if (Cosecha) {
+      includes.push(
+        req.usuario?.tipo === 'administrador'
+          ? {
+              model: Cosecha,
+              as: 'cosechas',
+              required: false,
+              include: [{
+                model: Registro,
+                as: 'registros',
+                required: false,
+                attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'ingresos', 'observaciones', 'cosechaId'],
+              }],
+              order: [['fechaInicio', 'DESC']],
+            }
+          : { model: Cosecha, as: 'cosechas', required: false, order: [['fechaInicio', 'DESC']] }
+      );
+    }
+
+    if (req.usuario?.tipo === 'administrador' && Registro) {
+      includes.push({
+        model: Registro,
+        as: 'registros',
+        required: false,
+        attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'ingresos', 'observaciones', 'cosechaId'],
+        order: [['fecha', 'DESC']],
+      });
     }
 
     const cultivo = await Cultivo.findOne({
       where: donde,
-      include: [
-        {
-          model: Usuario,
-          as: 'responsable',
-          attributes: ['id', 'nombre', 'email', 'area']
-        },
-        {
-          model: Lote,
-          as: 'lote',
-          attributes: ['id', 'nombre', 'tipo']
-        },
-        ...(req.usuario?.tipo === 'administrador' ? [{
-          model: Cosecha,
-          as: 'cosechas',
-          required: false,
-          include: [{
-            model: Registro,
-            as: 'registros',
-            required: false,
-            attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'ingresos', 'observaciones', 'cosechaId'],
-          }],
-          order: [['fechaInicio', 'DESC']]
-        }] : [{ model: Cosecha, as: 'cosechas', required: false, order: [['fechaInicio', 'DESC']] }]),
-        ...(req.usuario?.tipo === 'administrador' ? [{
-          model: Registro,
-          as: 'registros',
-          required: false,
-          attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'ingresos', 'observaciones', 'cosechaId'],
-          order: [['fecha', 'DESC']]
-        }] : [])
-      ]
+      include: includes,
     });
 
-    if (cultivo?.portadaImagenId) {
+    if (!cultivo) {
+      return res.status(404).json({
+        success: false,
+        message: 'Cultivo no encontrado',
+      });
+    }
+
+    if (cultivo.portadaImagenId && CultivoImagen) {
       const imagenPortada = await CultivoImagen.findOne({
         where: { id: cultivo.portadaImagenId, cultivoId: cultivo.id },
         attributes: ['id'],
@@ -142,76 +154,101 @@ exports.obtenerCultivo = async (req, res) => {
       if (!imagenPortada) cultivo.setDataValue('portadaImagenId', null);
     }
 
-    if (!cultivo) {
-      return res.status(404).json({
-        success: false,
-        message: 'Cultivo no encontrado'
-      });
-    }
-
     res.status(200).json({
       success: true,
-      data: cultivo
+      data: cultivo,
     });
   } catch (error) {
     res.status(400).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
   }
 };
 
 exports.crearCultivo = async (req, res) => {
   try {
-    let datosCultivo = { ...req.body };
+    const datosCultivo = { ...req.body };
+    const fincaId = resolverFincaId(req);
 
-    if (datosCultivo.cantidadPlantas === undefined || datosCultivo.cantidadPlantas === null || datosCultivo.cantidadPlantas === '' || !Number.isInteger(Number(datosCultivo.cantidadPlantas)) || Number(datosCultivo.cantidadPlantas) < 1) {
-      return res.status(400).json({ success: false, message: 'La cantidad de plantas sembradas debe ser un número entero mayor que cero.' });
+    if (datosCultivo.cantidadPlantas !== undefined) {
+      if (
+        datosCultivo.cantidadPlantas === null ||
+        datosCultivo.cantidadPlantas === '' ||
+        !Number.isInteger(Number(datosCultivo.cantidadPlantas)) ||
+        Number(datosCultivo.cantidadPlantas) < 1
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'La cantidad de plantas sembradas debe ser un número entero mayor que cero.',
+        });
+      }
+      datosCultivo.cantidadPlantas = Number(datosCultivo.cantidadPlantas);
     }
-    datosCultivo.cantidadPlantas = Number(datosCultivo.cantidadPlantas);
 
     // Regla de negocio estricta: Cultivo amarrado obligatoriamente a un loteId existente
     if (!datosCultivo.loteId) {
       return res.status(400).json({
         success: false,
-        message: 'Orden estricto: Debe seleccionar obligatoriamente un lote agrícola existente.'
+        message: 'Orden estricto: Debe seleccionar obligatoriamente un lote agrícola existente.',
       });
     }
 
     const lote = await Lote.findOne({
       where: {
         id: datosCultivo.loteId,
-        ...(req.usuario && req.usuario.fincaId ? { fincaId: req.usuario.fincaId } : {}),
-        tipo: 'agricultura'
-      }
+        ...(fincaId ? { fincaId } : {}),
+        tipo: 'agricultura',
+      },
     });
 
     if (!lote) {
       return res.status(400).json({
         success: false,
-        message: 'El lote seleccionado no existe en su finca o no pertenece a la rama agrícola.'
+        message: 'El lote seleccionado no existe en su finca o no pertenece a la rama agrícola.',
       });
     }
+
     const cultivoExistenteEnLote = await Cultivo.findOne({ where: { loteId: lote.id } });
     if (cultivoExistenteEnLote) {
-      return res.status(409).json({ success: false, message: 'El lote seleccionado ya tiene un cultivo registrado. Elige otro lote agrícola disponible.' });
-    }
-    if (req.usuario?.fincaId && lote.fincaId !== req.usuario.fincaId) {
-      return res.status(400).json({ success: false, message: 'El lote seleccionado no pertenece a esta finca.' });
+      return res.status(409).json({
+        success: false,
+        message: 'El lote seleccionado ya tiene un cultivo registrado. Elige otro lote agrícola disponible.',
+      });
     }
 
+    const fincaFinal = fincaId || lote.fincaId;
+
     const nombreVisible = String(datosCultivo.nombre || '').trim().replace(/\s+/g, ' ');
-    if (!nombreVisible) return res.status(400).json({ success: false, message: 'Seleccione un cultivo válido del catálogo' });
+    if (!nombreVisible) {
+      return res.status(400).json({ success: false, message: 'Seleccione un cultivo válido del catálogo' });
+    }
     datosCultivo.nombre = nombreVisible;
     datosCultivo.nombreNormalizado = normalizarNombreCultivo(nombreVisible);
-    if (String(datosCultivo.tipo || '').toLowerCase() !== 'otro' && !['vegetal', 'frutal', 'cereal', 'hortaliza', 'leguminosa'].includes(datosCultivo.tipo)) {
+
+    if (
+      String(datosCultivo.tipo || '').toLowerCase() !== 'otro' &&
+      !['vegetal', 'frutal', 'cereal', 'hortaliza', 'leguminosa'].includes(datosCultivo.tipo)
+    ) {
       return res.status(400).json({ success: false, message: 'Tipo de cultivo inválido' });
     }
     if (!['unica', 'multiple'].includes(datosCultivo.tipoCosecha || 'unica')) {
       return res.status(400).json({ success: false, message: 'Tipo de cosecha inválido' });
     }
-    datosCultivo.ubicacion = lote.nombre;
-    Object.assign(datosCultivo, calcularAreaLote(lote.geometria));
+
+    datosCultivo.ubicacion = datosCultivo.ubicacion || lote.nombre;
+
+    const unidadElegida = datosCultivo.unidad || lote.unidad || 'hectareas';
+    const loteAreaM2 = obtenerAreaLoteM2(lote);
+    if (loteAreaM2 > 0) {
+      datosCultivo.area = convertSquareMetersToArea(loteAreaM2, unidadElegida);
+      datosCultivo.unidad = unidadElegida;
+    } else if (!(Number(datosCultivo.area) > 0)) {
+      return res.status(400).json({
+        success: false,
+        message: 'No se pudo calcular el área del lote seleccionado.',
+      });
+    }
 
     if (!datosCultivo.fechaCosechaEstimada && datosCultivo.fechaSiembra) {
       const fechaSiembra = new Date(datosCultivo.fechaSiembra);
@@ -222,16 +259,18 @@ exports.crearCultivo = async (req, res) => {
 
       fechaSiembra.setMonth(fechaSiembra.getMonth() + mesesMaduracion);
       datosCultivo.fechaCosechaEstimada = fechaSiembra.toISOString().split('T')[0];
-      datosCultivo.observaciones = `[CÓMPUTO AUTOMÁTICO]: Fecha de cosecha estimada proyectada a ${mesesMaduracion} meses. ` + (datosCultivo.observaciones || '');
+      datosCultivo.observaciones =
+        `[CÓMPUTO AUTOMÁTICO]: Fecha de cosecha estimada proyectada a ${mesesMaduracion} meses. ` +
+        (datosCultivo.observaciones || '');
     }
 
     const cultivo = await Cultivo.create({
       ...datosCultivo,
       nombreNormalizado: normalizarNombreCultivo(datosCultivo.nombre),
       tipoCosecha: datosCultivo.tipoCosecha || 'unica',
-      fincaId: req.usuario ? req.usuario.fincaId : lote.fincaId,
+      fincaId: fincaFinal,
       loteId: lote.id,
-      responsableId: req.usuario.id
+      responsableId: req.usuario.id,
     });
 
     await Registro.create({
@@ -240,15 +279,15 @@ exports.crearCultivo = async (req, res) => {
       descripcion: `Se creó el cultivo de ${cultivo.nombre} (${cultivo.tipo}) en el lote ${lote.nombre}`,
       fecha: new Date(),
       cultivoId: cultivo.id,
-      fincaId: req.usuario ? req.usuario.fincaId : null,
+      fincaId: fincaFinal,
       loteId: lote.id,
-      registradoPorId: req.usuario.id
+      registradoPorId: req.usuario.id,
     });
 
     res.status(201).json({
       success: true,
       message: 'Cultivo registrado y proyectado cronológicamente con éxito',
-      data: cultivo
+      data: cultivo,
     });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -257,9 +296,10 @@ exports.crearCultivo = async (req, res) => {
 
 exports.actualizarCultivo = async (req, res) => {
   try {
-    let donde = { id: req.params.id };
-    if (req.usuario && req.usuario.fincaId) {
-      donde.fincaId = req.usuario.fincaId;
+    const fincaId = resolverFincaId(req);
+    const donde = { id: req.params.id };
+    if (fincaId) {
+      donde.fincaId = fincaId;
     }
 
     const cultivo = await Cultivo.findOne({ where: donde });
@@ -267,47 +307,145 @@ exports.actualizarCultivo = async (req, res) => {
     if (!cultivo) {
       return res.status(404).json({
         success: false,
-        message: 'Cultivo no encontrado'
+        message: 'Cultivo no encontrado',
       });
     }
 
-    const camposPermitidos = ['cantidadPlantas', 'estado', 'fechaCosechaEstimada', 'observaciones'];
-    const cambiosSolicitados = Object.fromEntries(camposPermitidos
-      .filter((campo) => req.body[campo] !== undefined)
-      .map((campo) => [campo, req.body[campo]]));
+    const camposPermitidos = [
+      'nombre',
+      'tipo',
+      'tipoCosecha',
+      'variedad',
+      'area',
+      'unidad',
+      'ubicacion',
+      'cantidadPlantas',
+      'estado',
+      'fechaSiembra',
+      'fechaCosechaEstimada',
+      'observaciones',
+      'loteId',
+    ];
+    const cambiosSolicitados = Object.fromEntries(
+      camposPermitidos
+        .filter((campo) => req.body[campo] !== undefined)
+        .map((campo) => [campo, req.body[campo]])
+    );
+
     if (cambiosSolicitados.cantidadPlantas !== undefined) {
       const cantidadPlantas = Number(cambiosSolicitados.cantidadPlantas);
       if (!Number.isInteger(cantidadPlantas) || cantidadPlantas < 0) {
-        return res.status(400).json({ success: false, message: 'La cantidad de plantas debe ser un número entero igual o mayor que cero.' });
+        return res.status(400).json({
+          success: false,
+          message: 'La cantidad de plantas debe ser un número entero igual o mayor que cero.',
+        });
       }
       cambiosSolicitados.cantidadPlantas = cantidadPlantas;
     }
-    if (cambiosSolicitados.estado !== undefined && !['siembra', 'crecimiento', 'floracion', 'cosecha', 'completado'].includes(cambiosSolicitados.estado)) {
+
+    if (
+      cambiosSolicitados.estado !== undefined &&
+      !['siembra', 'crecimiento', 'floracion', 'cosecha', 'completado'].includes(cambiosSolicitados.estado)
+    ) {
       return res.status(400).json({ success: false, message: 'Estado del cultivo inválido.' });
     }
-    if (cambiosSolicitados.fechaCosechaEstimada !== undefined && cambiosSolicitados.fechaCosechaEstimada !== null && cambiosSolicitados.fechaCosechaEstimada !== '') {
+
+    if (
+      cambiosSolicitados.fechaCosechaEstimada !== undefined &&
+      cambiosSolicitados.fechaCosechaEstimada !== null &&
+      cambiosSolicitados.fechaCosechaEstimada !== ''
+    ) {
       const fechaEstimada = String(cambiosSolicitados.fechaCosechaEstimada);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaEstimada) || fechaEstimada <= String(cultivo.fechaSiembra).slice(0, 10)) {
-        return res.status(400).json({ success: false, message: 'La fecha estimada debe ser válida y posterior a la fecha de siembra.' });
+      const fechaSiembraBase = String(cambiosSolicitados.fechaSiembra || cultivo.fechaSiembra || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaEstimada) || (fechaSiembraBase && fechaEstimada <= fechaSiembraBase)) {
+        return res.status(400).json({
+          success: false,
+          message: 'La fecha estimada debe ser válida y posterior a la fecha de siembra.',
+        });
       }
     } else if (cambiosSolicitados.fechaCosechaEstimada !== undefined) {
       cambiosSolicitados.fechaCosechaEstimada = null;
     }
+
     if (cambiosSolicitados.observaciones !== undefined) {
       cambiosSolicitados.observaciones = String(cambiosSolicitados.observaciones || '').trim() || null;
-      if (cambiosSolicitados.observaciones?.length > 10000) return res.status(400).json({ success: false, message: 'Las observaciones no pueden exceder 10000 caracteres.' });
+      if (cambiosSolicitados.observaciones?.length > 10000) {
+        return res.status(400).json({
+          success: false,
+          message: 'Las observaciones no pueden exceder 10000 caracteres.',
+        });
+      }
     }
 
-    let cambiosCultivo = [];
-    const camposAuditados = ['cantidadPlantas', 'estado', 'fechaCosechaEstimada', 'observaciones'];
+    if (cambiosSolicitados.nombre !== undefined) {
+      const nombreVisible = String(cambiosSolicitados.nombre || '').trim().replace(/\s+/g, ' ');
+      if (!nombreVisible) {
+        return res.status(400).json({ success: false, message: 'El nombre del cultivo no puede estar vacío.' });
+      }
+      cambiosSolicitados.nombre = nombreVisible;
+      cambiosSolicitados.nombreNormalizado = normalizarNombreCultivo(nombreVisible);
+    }
 
-    camposAuditados.forEach(campo => {
+    const fincaScope = cultivo.fincaId || fincaId;
+    let loteObjetivo = null;
+    const loteIdObjetivo = cambiosSolicitados.loteId || cultivo.loteId;
+    const loteCambiado =
+      cambiosSolicitados.loteId !== undefined && Number(cambiosSolicitados.loteId) !== Number(cultivo.loteId);
+
+    if (loteCambiado) {
+      loteObjetivo = await Lote.findOne({
+        where: {
+          id: cambiosSolicitados.loteId,
+          ...(fincaScope ? { fincaId: fincaScope } : {}),
+          tipo: 'agricultura',
+        },
+      });
+      if (!loteObjetivo) {
+        return res.status(400).json({
+          success: false,
+          message: 'El nuevo lote seleccionado no existe o no es de tipo agricultura.',
+        });
+      }
+    } else if (
+      loteIdObjetivo &&
+      (cambiosSolicitados.unidad !== undefined || cambiosSolicitados.area !== undefined)
+    ) {
+      loteObjetivo = await Lote.findOne({
+        where: {
+          id: loteIdObjetivo,
+          ...(fincaScope ? { fincaId: fincaScope } : {}),
+        },
+      });
+    }
+
+    const unidadDestino = cambiosSolicitados.unidad || cultivo.unidad;
+    const unidadCambiada =
+      cambiosSolicitados.unidad !== undefined && cambiosSolicitados.unidad !== cultivo.unidad;
+    const areaCambiada =
+      cambiosSolicitados.area !== undefined && Number(cambiosSolicitados.area) !== Number(cultivo.area);
+    const loteAreaM2 = loteObjetivo ? obtenerAreaLoteM2(loteObjetivo) : 0;
+
+    if (loteAreaM2 > 0 && (loteCambiado || unidadCambiada || areaCambiada)) {
+      cambiosSolicitados.area = convertSquareMetersToArea(loteAreaM2, unidadDestino);
+    } else if (unidadCambiada && !loteCambiado) {
+      const areaActualM2 = convertAreaToSquareMeters(cultivo.area, cultivo.unidad);
+      if (areaActualM2 > 0) {
+        cambiosSolicitados.area = convertSquareMetersToArea(areaActualM2, unidadDestino);
+      }
+    }
+
+    const cambiosCultivo = [];
+    camposPermitidos.forEach((campo) => {
       if (cambiosSolicitados[campo] !== undefined) {
-        const valorAntiguo = cultivo[campo] !== null ? String(cultivo[campo]) : '';
+        const valorAntiguo = cultivo[campo] !== null && cultivo[campo] !== undefined ? String(cultivo[campo]) : '';
         const valorNuevo = cambiosSolicitados[campo] === null ? '' : String(cambiosSolicitados[campo]);
 
         if (valorAntiguo !== valorNuevo) {
-          cambiosCultivo.push(`${campo}: '${valorNuevo}'`);
+          if (campo === 'loteId' && loteObjetivo?.nombre) {
+            cambiosCultivo.push(`lote: '${loteObjetivo.nombre}'`);
+          } else {
+            cambiosCultivo.push(`${campo}: '${valorNuevo}'`);
+          }
         }
       }
     });
@@ -315,9 +453,10 @@ exports.actualizarCultivo = async (req, res) => {
     await cultivo.update(cambiosSolicitados);
     await cultivo.reload();
 
-    const detalleCultivo = cambiosCultivo.length > 0 
-      ? `Actualizó: ${cambiosCultivo.join(', ')}` 
-      : 'No se detectaron cambios en los campos editables';
+    const detalleCultivo =
+      cambiosCultivo.length > 0
+        ? `Actualizó: ${cambiosCultivo.join(', ')}`
+        : 'No se detectaron cambios en los campos editables';
 
     await Registro.create({
       tipo: 'cultivo',
@@ -327,27 +466,28 @@ exports.actualizarCultivo = async (req, res) => {
       cultivoId: cultivo.id,
       fincaId: cultivo.fincaId,
       loteId: cultivo.loteId,
-      registradoPorId: req.usuario.id
+      registradoPorId: req.usuario.id,
     });
 
     res.status(200).json({
       success: true,
       message: 'Cultivo actualizado exitosamente',
-      data: cultivo
+      data: cultivo,
     });
   } catch (error) {
     res.status(400).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
   }
 };
 
 exports.eliminarCultivo = async (req, res) => {
   try {
-    let donde = { id: req.params.id };
-    if (req.usuario && req.usuario.fincaId) {
-      donde.fincaId = req.usuario.fincaId;
+    const fincaId = resolverFincaId(req);
+    const donde = { id: req.params.id };
+    if (fincaId) {
+      donde.fincaId = fincaId;
     }
 
     const cultivo = await Cultivo.findOne({ where: donde });
@@ -355,12 +495,12 @@ exports.eliminarCultivo = async (req, res) => {
     if (!cultivo) {
       return res.status(404).json({
         success: false,
-        message: 'Cultivo no encontrado'
+        message: 'Cultivo no encontrado',
       });
     }
 
     const nombreCultivo = cultivo.nombre;
-    const fincaId = cultivo.fincaId;
+    const fincaRegistro = cultivo.fincaId;
     await cultivo.destroy();
 
     await Registro.create({
@@ -368,19 +508,19 @@ exports.eliminarCultivo = async (req, res) => {
       categoria: 'Eliminación',
       descripcion: `Se eliminó el cultivo ${nombreCultivo}`,
       fecha: new Date(),
-      fincaId: fincaId,
-      registradoPorId: req.usuario.id
+      fincaId: fincaRegistro,
+      registradoPorId: req.usuario.id,
     });
 
     res.status(200).json({
       success: true,
       message: 'Cultivo eliminado exitosamente',
-      data: {}
+      data: {},
     });
   } catch (error) {
     res.status(400).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
   }
 };

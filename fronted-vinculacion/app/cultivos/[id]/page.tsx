@@ -1,5 +1,6 @@
 'use client';
 
+import { Suspense } from 'react';
 import { useParams } from 'next/navigation';
 import { CultivosScreen } from '@/components/CultivosScreen';
 
@@ -11,5 +12,15 @@ export default function CultivoDetalleRoute() {
     return <div className="p-8 text-center text-gray-600">El identificador del cultivo no es válido.</div>;
   }
 
-  return <CultivosScreen cultivoIdOverride={id} />;
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center min-h-screen bg-gray-50">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>
+        </div>
+      }
+    >
+      <CultivosScreen cultivoIdOverride={id} />
+    </Suspense>
+  );
 }

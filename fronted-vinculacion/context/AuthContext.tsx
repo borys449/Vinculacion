@@ -15,6 +15,7 @@ import {
   RegistroData,
   Usuario,
 } from '@/services/auth.service';
+import { clearFincaActivaId } from '@/utils/fincaActiva';
 
 interface AuthContextType {
   user: Usuario | null;
@@ -34,37 +35,40 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const router = useRouter();
 
   useEffect(() => {
-    // Verificar si hay un usuario guardado en localStorage
     const checkAuth = async () => {
       const savedUser = localStorage.getItem('user');
 
-      // El backend usa una cookie HttpOnly y no devuelve el JWT en JSON.
-      // El perfil guardado solo sirve para decidir si verificar la cookie.
       if (savedUser) {
         try {
           setUser(JSON.parse(savedUser));
-          const response = await authService.getMe();
-          if (response.success) {
-            setUser(response.data);
-            localStorage.setItem('user', JSON.stringify(response.data));
-          }
-        } catch (error) {
-          const apiError = axios.isAxiosError(error) ? error : null;
-          const status = apiError?.response?.status;
-          if (status === 401) {
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
-            setUser(null);
-          } else if (!apiError?.response) {
-            // Una API temporalmente inaccesible no invalida la cookie ni borra
-            // los datos locales; las rutas del servidor siguen autorizando acciones.
-            console.warn('No se pudo verificar la sesión porque la API no está disponible.');
-          } else {
-            console.error('Error verificando autenticación:', error);
-          }
+        } catch {
+          localStorage.removeItem('user');
         }
       }
-      setLoading(false);
+
+      try {
+        const response = await authService.getMe();
+        if (response?.success && response.data) {
+          setUser(response.data);
+          localStorage.setItem('user', JSON.stringify(response.data));
+        } else if (!savedUser) {
+          setUser(null);
+        }
+      } catch (error) {
+        const apiError = axios.isAxiosError(error) ? error : null;
+        const status = apiError?.response?.status;
+        if (status === 401) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          setUser(null);
+        } else if (!apiError?.response) {
+          console.warn('No se pudo verificar la sesión porque la API no está disponible.');
+        } else {
+          console.error('Error verificando autenticación:', error);
+        }
+      } finally {
+        setLoading(false);
+      }
     };
 
     checkAuth();
@@ -74,11 +78,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     try {
       const response = await authService.login(data);
       if (response.success) {
-        if (response.token) localStorage.setItem('token', response.token);
-        else localStorage.removeItem('token');
+        if (response.token) {
+          localStorage.setItem('token', response.token);
+        } else {
+          localStorage.removeItem('token');
+        }
         localStorage.setItem('user', JSON.stringify(response.data));
         setUser(response.data);
-        router.push('/dashboard');
+        router.replace('/fincas');
       }
     } catch (error: unknown) {
       const apiError = axios.isAxiosError(error) ? error : null;
@@ -95,10 +102,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     try {
       const response = await authService.registro(data);
       if (response.success) {
-        localStorage.setItem('token', response.token);
+        if (response.token) {
+          localStorage.setItem('token', response.token);
+        }
         localStorage.setItem('user', JSON.stringify(response.data));
         setUser(response.data);
-        router.push('/dashboard');
+        router.replace('/fincas');
       }
     } catch (error: unknown) {
       const apiError = axios.isAxiosError(error) ? error : null;
@@ -109,8 +118,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const logout = () => {
     authService.logout();
+    clearFincaActivaId();
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
     setUser(null);
-    router.push('/login');
+    router.replace('/login');
   };
 
   const value = {

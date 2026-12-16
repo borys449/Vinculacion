@@ -32,7 +32,7 @@ const Cultivo = sequelize.define('Cultivo', {
     }
   },
   area: {
-    type: DataTypes.DECIMAL(10, 2),
+    type: DataTypes.DECIMAL(14, 6),
     allowNull: false,
     validate: {
       min: 0,
@@ -40,7 +40,7 @@ const Cultivo = sequelize.define('Cultivo', {
     }
   },
   unidad: {
-    type: DataTypes.ENUM('metros', 'hectareas'),
+    type: DataTypes.ENUM('metros', 'hectareas', 'kilometros'),
     allowNull: false,
     defaultValue: 'hectareas'
   },

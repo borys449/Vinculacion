@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import type { FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -23,6 +23,7 @@ import {
   type CultivoFormData,
 } from '@/services/cultivo.service';
 import { fincaService, Lote } from '@/services/finca.service';
+import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
 import { FiPlus, FiEdit, FiTrash2, FiSearch, FiEye, FiCamera, FiUpload, FiX } from 'react-icons/fi';
 import { format } from 'date-fns';
 import { catalogoCultivos, normalizarNombreCultivo, type OpcionCultivo } from '@/data/catalogoCultivos';
@@ -36,7 +37,33 @@ const fechaLocalISO = () => {
 export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: number } = {}) {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const paramFincaId = searchParams.get('fincaId');
   const cultivoIdPagina = cultivoIdOverride ?? null;
+
+  const resolverFincaId = useCallback((): number | null => {
+    if (paramFincaId) {
+      const parsed = Number(paramFincaId);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        setFincaActivaId(parsed);
+        return parsed;
+      }
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  }, [paramFincaId]);
+
+  const [fincaIdActual, setFincaIdActual] = useState<number | null>(() => {
+    if (paramFincaId && !Number.isNaN(Number(paramFincaId)) && Number(paramFincaId) > 0) {
+      return Number(paramFincaId);
+    }
+    const activa = getFincaActivaId();
+    return activa ? Number(activa) : null;
+  });
+
+  useEffect(() => {
+    setFincaIdActual(resolverFincaId());
+  }, [resolverFincaId]);
 
   // Redirección de seguridad según rol y área para cultivos
   useEffect(() => {
@@ -47,7 +74,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
       }
 
       const isAdmin = user.tipo === 'administrador';
-      const isCultivos = user.area === 'cultivos';
+      const isCultivos = user.area === 'cultivos' || user.area === 'agricultura';
 
       if (!isAdmin && !isCultivos) {
         router.push('/dashboard');
@@ -215,7 +242,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
     let cancelado = false;
     const temporizador = setTimeout(() => {
       setHistorialLoading(true);
-      cultivoService.getHarvestHistory(nombre)
+      cultivoService.getHarvestHistory(nombre, fincaIdActual)
         .then((response) => {
           if (!cancelado) setHistorialCosechas(response.data);
         })
@@ -232,11 +259,11 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
       cancelado = true;
       clearTimeout(temporizador);
     };
-  }, [modalOpen, editingCultivo, nombreObservado]);
+  }, [modalOpen, editingCultivo, nombreObservado, fincaIdActual]);
 
-  const fetchCultivos = async () => {
+  const fetchCultivos = useCallback(async () => {
     try {
-      const response = await cultivoService.getAll(search);
+      const response = await cultivoService.getAll(search, fincaIdActual);
       if (response.success) {
         setCultivos(response.data);
         void cargarPortadas(response.data);
@@ -246,12 +273,12 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
     } finally {
       setLoading(false);
     }
-  };
+  }, [search, fincaIdActual]);
 
   useEffect(() => {
-    if (!authLoading && user && (user.tipo === 'administrador' || user.area === 'cultivos')) {
+    if (!authLoading && user && (user.tipo === 'administrador' || user.area === 'cultivos' || user.area === 'agricultura')) {
       setInventarioLotesLoading(true);
-      Promise.all([fincaService.getLotes(), cultivoService.getAll()])
+      Promise.all([fincaService.getLotes(fincaIdActual ?? undefined), cultivoService.getAll(undefined, fincaIdActual)])
         .then(([lotesResponse, cultivosResponse]) => {
           if (lotesResponse.success) setLotes(lotesResponse.data.filter((l: Lote) => l.tipo === 'agricultura'));
           if (cultivosResponse.success) setCultivosRegistrados(cultivosResponse.data);
@@ -259,17 +286,17 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
         .catch(console.error)
         .finally(() => setInventarioLotesLoading(false));
     }
-  }, [authLoading, user]);
+  }, [authLoading, user, fincaIdActual]);
 
   useEffect(() => {
-    if (!authLoading && user && (user.tipo === 'administrador' || user.area === 'cultivos') && !cultivoIdPagina) {
+    if (!authLoading && user && (user.tipo === 'administrador' || user.area === 'cultivos' || user.area === 'agricultura') && !cultivoIdPagina) {
       const delayDebounceFn = setTimeout(() => {
         fetchCultivos();
       }, 300);
 
       return () => clearTimeout(delayDebounceFn);
     }
-  }, [search, authLoading, user, cultivoIdPagina]);
+  }, [search, authLoading, user, cultivoIdPagina, fetchCultivos]);
 
   useEffect(() => {
     if (!authLoading && user && cultivoIdPagina && Number.isInteger(cultivoIdPagina) && cultivoIdPagina > 0) {
@@ -313,13 +340,13 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
 
       let cultivoId: number;
       if (editingCultivo) {
-        await cultivoService.update(editingCultivo.id, payload);
+        await cultivoService.update(editingCultivo.id, payload, fincaIdActual);
         cultivoId = editingCultivo.id;
         setCultivosRegistrados((actuales) => actuales.map((cultivo) => cultivo.id === editingCultivo.id
           ? { ...cultivo, ...payload, loteId: editingCultivo.loteId }
           : cultivo));
       } else {
-        const response = await cultivoService.create(payload as CultivoFormData);
+        const response = await cultivoService.create(payload as CultivoFormData, fincaIdActual);
         cultivoId = response.data.id;
         setCultivosRegistrados((actuales) => [...actuales, response.data]);
       }
@@ -328,7 +355,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
         const image = pendingImages[index];
         try {
           if (!image.titulo.trim()) throw new Error('Cada imagen necesita un título.');
-          await cultivoService.addImage(cultivoId, image.file, image.titulo.trim(), image.descripcion.trim(), image.etapa);
+          await cultivoService.addImage(cultivoId, image.file, image.titulo.trim(), image.descripcion.trim(), image.etapa, fincaIdActual);
           URL.revokeObjectURL(image.preview);
         } catch (error) {
           failedImages.push(...pendingImages.slice(index));
@@ -420,7 +447,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
   const cargarDetalleCultivo = async (cultivoId: number) => {
     setDetalleLoading(true);
     try {
-      const response = await cultivoService.getById(cultivoId);
+      const response = await cultivoService.getById(cultivoId, fincaIdActual);
       setDetalleCultivo(response.data);
       return response.data as Cultivo;
     } catch (error) {
@@ -456,7 +483,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
   const iniciarCosecha = async () => {
     if (!detalleCultivo) return;
     try {
-      await cultivoService.startHarvest(detalleCultivo.id, fechaInicioCosecha);
+      await cultivoService.startHarvest(detalleCultivo.id, fechaInicioCosecha, fincaIdActual);
       setRegistrarCosechaAbierto(false);
       await cargarDetalleCultivo(detalleCultivo.id);
       fetchCultivos();
@@ -507,7 +534,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
         rendimiento: Number(seguimiento?.rendimiento ?? cosechaCierre?.rendimiento ?? 0),
         unidadRendimiento: seguimiento?.unidadRendimiento ?? cosechaCierre?.unidadRendimiento ?? cierreCosecha.unidadRendimiento,
         observaciones: seguimiento?.observaciones ?? cosechaCierre?.observaciones ?? cierreCosecha.observaciones,
-      });
+      }, fincaIdActual);
       setCerrarCosechaId(null);
       await cargarDetalleCultivo(detalleCultivo.id);
       fetchCultivos();
@@ -525,10 +552,10 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
     setAlbumAgregarAbierto(false);
     setAlbumLoading(true);
     try {
-      const response = await cultivoService.getImages(cultivo.id);
+      const response = await cultivoService.getImages(cultivo.id, fincaIdActual);
       const imagesWithUrls = await Promise.all(response.data.map(async (image) => ({
         ...image,
-        url: await cultivoService.getImageUrl(image.id),
+        url: await cultivoService.getImageUrl(image.id, fincaIdActual),
       })));
       setAlbumImages(imagesWithUrls);
     } catch (error) {
@@ -542,10 +569,10 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
   const cargarPortadas = async (items: Cultivo[]) => {
     const imagenes = await Promise.all(items.map(async (cultivo) => {
       try {
-        const response = await cultivoService.getImages(cultivo.id);
+        const response = await cultivoService.getImages(cultivo.id, fincaIdActual);
         const imagenSeleccionada = response.data.find((image) => image.id === cultivo.portadaImagenId) || response.data[0];
         if (!imagenSeleccionada) return null;
-        const url = await cultivoService.getImageUrl(imagenSeleccionada.id);
+        const url = await cultivoService.getImageUrl(imagenSeleccionada.id, fincaIdActual);
         return { cultivoId: cultivo.id, imageId: String(imagenSeleccionada.id), url };
       } catch (error) {
         console.error(`No se pudo cargar la portada del cultivo ${cultivo.id}:`, error);
@@ -571,8 +598,8 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
 
   const seleccionarPortada = async (cultivo: Cultivo, imagenSeleccionada: CultivoImagen) => {
     try {
-      await cultivoService.setCoverImage(cultivo.id, imagenSeleccionada.id);
-      const url = await cultivoService.getImageUrl(imagenSeleccionada.id);
+      await cultivoService.setCoverImage(cultivo.id, imagenSeleccionada.id, fincaIdActual);
+      const url = await cultivoService.getImageUrl(imagenSeleccionada.id, fincaIdActual);
       setPortadasCultivo((actuales) => {
         const anterior = actuales[cultivo.id];
         if (anterior) URL.revokeObjectURL(anterior);
@@ -591,7 +618,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
   const handleDelete = async (id: number) => {
     if (confirm('¿Está seguro de eliminar este cultivo?')) {
       try {
-        await cultivoService.delete(id);
+        await cultivoService.delete(id, fincaIdActual);
         if (cultivoIdPagina === id) {
           router.push('/cultivos');
           return;
@@ -718,10 +745,10 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
     setAlbumGuardando(true);
     setAlbumError('');
     try {
-      const response = await cultivoService.addImage(albumCultivo.id, albumArchivo, albumTitulo.trim(), albumDescripcion.trim(), albumNuevaEtapa);
+      const response = await cultivoService.addImage(albumCultivo.id, albumArchivo, albumTitulo.trim(), albumDescripcion.trim(), albumNuevaEtapa, fincaIdActual);
       let urlImagen: string;
       try {
-        urlImagen = await cultivoService.getImageUrl(response.data.id);
+        urlImagen = await cultivoService.getImageUrl(response.data.id, fincaIdActual);
       } catch {
         urlImagen = URL.createObjectURL(albumArchivo);
       }
@@ -779,7 +806,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
         observaciones: nuevo.observaciones,
         cultivoId: detalleCultivo.id,
         loteId: detalleCultivo.loteId,
-      });
+      }, fincaIdActual);
       setProductoDraft({ nombre: '', nuevoNombre: '', tipo: 'fertilizante', cantidad: '', unidad: '', costo: '', fecha: fechaLocalISO(), observaciones: '' });
       setProductoCatalogo((catalogo) => catalogo.some((nombre) => normalizarNombreCultivo(nombre) === normalizarNombreCultivo(nuevo.nombre)) ? catalogo : [...catalogo, nuevo.nombre]);
       await cargarDetalleCultivo(detalleCultivo.id);
@@ -795,7 +822,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
         rendimiento: Number(cosechaActualizada[cosecha.id]?.rendimiento ?? cosecha.rendimiento ?? 0),
         unidadRendimiento: cosechaActualizada[cosecha.id]?.unidadRendimiento ?? cosecha.unidadRendimiento ?? 'kg',
         observaciones: cosechaActualizada[cosecha.id]?.observaciones ?? cosecha.observaciones ?? '',
-      });
+      }, fincaIdActual);
       await cargarDetalleCultivo(detalleCultivo.id);
       setCosechaActualizada((actual) => { const { [cosecha.id]: _, ...resto } = actual; return resto; });
       return true;
@@ -812,7 +839,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
     if (!Number.isFinite(ingresos) || ingresos < 0) return;
     if (!window.confirm('Se registrarán los ingresos una sola vez y el cierre quedará confirmado para el historial de rentabilidad. ¿Continuar?')) return;
     try {
-      await cultivoService.confirmHarvestClosure(cosecha.id, ingresos);
+      await cultivoService.confirmHarvestClosure(cosecha.id, ingresos, fincaIdActual);
       setIngresosCierre((actual) => { const { [cosecha.id]: _, ...resto } = actual; return resto; });
       await cargarDetalleCultivo(detalleCultivo.id);
       fetchCultivos();
@@ -826,7 +853,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
     const nombreBuscado = nombre.trim();
     if (nombreBuscado.length < 3) return;
     try {
-      const historial = await cultivoService.getHarvestHistory(nombreBuscado);
+      const historial = await cultivoService.getHarvestHistory(nombreBuscado, fincaIdActual);
       setHistorialCosechas(historial.data);
     } catch (error) {
       console.error('Error actualizando el historial de cosechas:', error);
@@ -834,7 +861,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
   };
 
   // Pantalla de carga mientras valida permisos
-  if (authLoading || (!user || (user.tipo !== 'administrador' && user.area !== 'cultivos'))) {
+  if (authLoading || (!user || (user.tipo !== 'administrador' && user.area !== 'cultivos' && user.area !== 'agricultura'))) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gray-50">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>

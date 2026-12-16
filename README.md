@@ -119,6 +119,7 @@ Si tienes PostgreSQL instalado directamente en tu máquina:
 
 ---
 
+
 ### PASO 4. Migraciones y Creación del Usuario Administrador
 
 Para que las tablas se creen y el **usuario Administrador** quede listo en la base de datos:
