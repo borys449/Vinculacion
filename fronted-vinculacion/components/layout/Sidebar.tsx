@@ -8,8 +8,6 @@ import {
   FiFileText,
   FiChevronLeft,
   FiChevronRight,
-  FiUsers,
-  FiSettings,
   FiDollarSign,
   FiRepeat,
 } from 'react-icons/fi';
@@ -45,8 +43,6 @@ export default function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
     { name: 'Reportes', href: '/registros', icon: FiFileText, show: true },
     { name: 'Movimientos', href: '/movimientos', icon: FiRepeat, show: true },
     { name: 'Contabilidad', href: '/contabilidad', icon: FiDollarSign, show: true },
-    { name: 'Usuarios', href: '/usuarios', icon: FiUsers, show: isAdmin },
-    { name: 'Configuración', href: '/settings', icon: FiSettings, show: true },
   ].filter((item) => item.show);
 
   return (
