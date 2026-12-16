@@ -1,4 +1,4 @@
-const { Cultivo, Usuario, Registro, Lote, Cosecha } = require('../models');
+const { Cultivo, Usuario, Registro, Lote, Cosecha, CultivoImagen } = require('../models');
 const { Op } = require('sequelize');
 
 const normalizarNombreCultivo = (nombre) => String(nombre || '')
@@ -7,6 +7,43 @@ const normalizarNombreCultivo = (nombre) => String(nombre || '')
   .trim()
   .replace(/\s+/g, ' ')
   .toLocaleLowerCase('es');
+
+const calcularAreaLote = (geometria) => {
+  const shape = geometria?.type === 'Feature' ? geometria.geometry : geometria;
+  const earthRadius = 6378137;
+  const areaAnillo = (coordenadas = []) => {
+    if (!Array.isArray(coordenadas) || coordenadas.length < 3) return 0;
+    let suma = 0;
+    for (let i = 0; i < coordenadas.length; i += 1) {
+      const [longitud1, latitud1] = coordenadas[i];
+      const [longitud2, latitud2] = coordenadas[(i + 1) % coordenadas.length];
+      if (![longitud1, latitud1, longitud2, latitud2].every(Number.isFinite)) return 0;
+      const latitud1Rad = latitud1 * Math.PI / 180;
+      const latitud2Rad = latitud2 * Math.PI / 180;
+      suma += (longitud2 - longitud1) * Math.PI / 180 * (2 + Math.sin(latitud1Rad) + Math.sin(latitud2Rad));
+    }
+    return Math.abs(suma * earthRadius * earthRadius / 2);
+  };
+
+  let areaMetros = 0;
+  if (shape?.type === 'Polygon') {
+    const [exterior, ...huecos] = shape.coordinates || [];
+    areaMetros = Math.max(0, areaAnillo(exterior) - huecos.reduce((total, anillo) => total + areaAnillo(anillo), 0));
+  } else if (shape?.type === 'MultiPolygon') {
+    areaMetros = (shape.coordinates || []).reduce((total, poligono) => {
+      const [exterior, ...huecos] = poligono || [];
+      return total + Math.max(0, areaAnillo(exterior) - huecos.reduce((huecosTotal, anillo) => huecosTotal + areaAnillo(anillo), 0));
+    }, 0);
+  }
+
+  if (!Number.isFinite(areaMetros) || areaMetros <= 0) {
+    throw new Error('No se pudo calcular el área del lote seleccionado desde su polígono.');
+  }
+
+  return areaMetros < 10000
+    ? { area: Number(areaMetros.toFixed(2)), unidad: 'metros' }
+    : { area: Number((areaMetros / 10000).toFixed(2)), unidad: 'hectareas' };
+};
 
 exports.obtenerCultivos = async (req, res) => {
   try {
@@ -75,7 +112,7 @@ exports.obtenerCultivo = async (req, res) => {
           as: 'lote',
           attributes: ['id', 'nombre', 'tipo']
         },
-        {
+        ...(req.usuario?.tipo === 'administrador' ? [{
           model: Cosecha,
           as: 'cosechas',
           required: false,
@@ -86,16 +123,24 @@ exports.obtenerCultivo = async (req, res) => {
             attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'ingresos', 'observaciones', 'cosechaId'],
           }],
           order: [['fechaInicio', 'DESC']]
-        },
-        {
+        }] : [{ model: Cosecha, as: 'cosechas', required: false, order: [['fechaInicio', 'DESC']] }]),
+        ...(req.usuario?.tipo === 'administrador' ? [{
           model: Registro,
           as: 'registros',
           required: false,
           attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'ingresos', 'observaciones', 'cosechaId'],
           order: [['fecha', 'DESC']]
-        }
+        }] : [])
       ]
     });
+
+    if (cultivo?.portadaImagenId) {
+      const imagenPortada = await CultivoImagen.findOne({
+        where: { id: cultivo.portadaImagenId, cultivoId: cultivo.id },
+        attributes: ['id'],
+      });
+      if (!imagenPortada) cultivo.setDataValue('portadaImagenId', null);
+    }
 
     if (!cultivo) {
       return res.status(404).json({
@@ -120,6 +165,11 @@ exports.crearCultivo = async (req, res) => {
   try {
     let datosCultivo = { ...req.body };
 
+    if (datosCultivo.cantidadPlantas === undefined || datosCultivo.cantidadPlantas === null || datosCultivo.cantidadPlantas === '' || !Number.isInteger(Number(datosCultivo.cantidadPlantas)) || Number(datosCultivo.cantidadPlantas) < 1) {
+      return res.status(400).json({ success: false, message: 'La cantidad de plantas sembradas debe ser un número entero mayor que cero.' });
+    }
+    datosCultivo.cantidadPlantas = Number(datosCultivo.cantidadPlantas);
+
     // Regla de negocio estricta: Cultivo amarrado obligatoriamente a un loteId existente
     if (!datosCultivo.loteId) {
       return res.status(400).json({
@@ -142,6 +192,10 @@ exports.crearCultivo = async (req, res) => {
         message: 'El lote seleccionado no existe en su finca o no pertenece a la rama agrícola.'
       });
     }
+    const cultivoExistenteEnLote = await Cultivo.findOne({ where: { loteId: lote.id } });
+    if (cultivoExistenteEnLote) {
+      return res.status(409).json({ success: false, message: 'El lote seleccionado ya tiene un cultivo registrado. Elige otro lote agrícola disponible.' });
+    }
     if (req.usuario?.fincaId && lote.fincaId !== req.usuario.fincaId) {
       return res.status(400).json({ success: false, message: 'El lote seleccionado no pertenece a esta finca.' });
     }
@@ -157,6 +211,7 @@ exports.crearCultivo = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Tipo de cosecha inválido' });
     }
     datosCultivo.ubicacion = lote.nombre;
+    Object.assign(datosCultivo, calcularAreaLote(lote.geometria));
 
     if (!datosCultivo.fechaCosechaEstimada && datosCultivo.fechaSiembra) {
       const fechaSiembra = new Date(datosCultivo.fechaSiembra);
@@ -216,65 +271,40 @@ exports.actualizarCultivo = async (req, res) => {
       });
     }
 
-    const cambiosSolicitados = { ...req.body };
-    delete cambiosSolicitados.ubicacion;
-    if (cambiosSolicitados.tipo !== undefined && !['vegetal', 'frutal', 'cereal', 'hortaliza', 'leguminosa', 'otro'].includes(cambiosSolicitados.tipo)) {
-      return res.status(400).json({ success: false, message: 'Tipo de cultivo inválido' });
-    }
-    if (cambiosSolicitados.tipoCosecha !== undefined && !['unica', 'multiple'].includes(cambiosSolicitados.tipoCosecha)) {
-      return res.status(400).json({ success: false, message: 'Tipo de cosecha inválido' });
-    }
-    if (cambiosSolicitados.area !== undefined && (!Number.isFinite(Number(cambiosSolicitados.area)) || Number(cambiosSolicitados.area) <= 0)) {
-      return res.status(400).json({ success: false, message: 'El área debe ser un número mayor que cero' });
-    }
-    if (cambiosSolicitados.fechaSiembra !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(cambiosSolicitados.fechaSiembra))) {
-      return res.status(400).json({ success: false, message: 'La fecha de siembra no es válida' });
-    }
-    if (cambiosSolicitados.unidad !== undefined && !['metros', 'hectareas'].includes(cambiosSolicitados.unidad)) {
-      return res.status(400).json({ success: false, message: 'Unidad de área inválida' });
-    }
-    if (cambiosSolicitados.nombre !== undefined) {
-      cambiosSolicitados.nombre = String(cambiosSolicitados.nombre).trim().replace(/\s+/g, ' ');
-      cambiosSolicitados.nombreNormalizado = normalizarNombreCultivo(cambiosSolicitados.nombre);
-    }
-    if (cambiosSolicitados.ubicacion !== undefined) delete cambiosSolicitados.ubicacion;
-
-    if (cambiosSolicitados.tipoCosecha && cambiosSolicitados.tipoCosecha !== cultivo.tipoCosecha) {
-      const cosechasExistentes = await Cosecha.count({ where: { cultivoId: cultivo.id } });
-      if (cosechasExistentes > 0) {
-        return res.status(400).json({ success: false, message: 'No se puede cambiar el tipo de cosecha después de registrar una cosecha' });
+    const camposPermitidos = ['cantidadPlantas', 'estado', 'fechaCosechaEstimada', 'observaciones'];
+    const cambiosSolicitados = Object.fromEntries(camposPermitidos
+      .filter((campo) => req.body[campo] !== undefined)
+      .map((campo) => [campo, req.body[campo]]));
+    if (cambiosSolicitados.cantidadPlantas !== undefined) {
+      const cantidadPlantas = Number(cambiosSolicitados.cantidadPlantas);
+      if (!Number.isInteger(cantidadPlantas) || cantidadPlantas < 0) {
+        return res.status(400).json({ success: false, message: 'La cantidad de plantas debe ser un número entero igual o mayor que cero.' });
       }
+      cambiosSolicitados.cantidadPlantas = cantidadPlantas;
     }
-
-    if (cambiosSolicitados.loteId && cambiosSolicitados.loteId !== cultivo.loteId) {
-      const lote = await Lote.findOne({
-        where: {
-          id: cambiosSolicitados.loteId,
-          ...(req.usuario && req.usuario.fincaId ? { fincaId: req.usuario.fincaId } : {}),
-          tipo: 'agricultura'
-        }
-      });
-      if (!lote) {
-        return res.status(400).json({
-          success: false,
-          message: 'El nuevo lote seleccionado no existe o no es de tipo agricultura.'
-        });
+    if (cambiosSolicitados.estado !== undefined && !['siembra', 'crecimiento', 'floracion', 'cosecha', 'completado'].includes(cambiosSolicitados.estado)) {
+      return res.status(400).json({ success: false, message: 'Estado del cultivo inválido.' });
+    }
+    if (cambiosSolicitados.fechaCosechaEstimada !== undefined && cambiosSolicitados.fechaCosechaEstimada !== null && cambiosSolicitados.fechaCosechaEstimada !== '') {
+      const fechaEstimada = String(cambiosSolicitados.fechaCosechaEstimada);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaEstimada) || fechaEstimada <= String(cultivo.fechaSiembra).slice(0, 10)) {
+        return res.status(400).json({ success: false, message: 'La fecha estimada debe ser válida y posterior a la fecha de siembra.' });
       }
-      if (lote.fincaId !== cultivo.fincaId) {
-        return res.status(400).json({ success: false, message: 'El cultivo debe permanecer en un lote de la misma finca.' });
-      }
+    } else if (cambiosSolicitados.fechaCosechaEstimada !== undefined) {
+      cambiosSolicitados.fechaCosechaEstimada = null;
+    }
+    if (cambiosSolicitados.observaciones !== undefined) {
+      cambiosSolicitados.observaciones = String(cambiosSolicitados.observaciones || '').trim() || null;
+      if (cambiosSolicitados.observaciones?.length > 10000) return res.status(400).json({ success: false, message: 'Las observaciones no pueden exceder 10000 caracteres.' });
     }
 
     let cambiosCultivo = [];
-    const camposPermitidosCultivo = [
-      'nombre', 'nombreNormalizado', 'tipo', 'area', 'unidad',
-      'estado', 'fechaSiembra', 'fechaCosechaEstimada', 'observaciones', 'loteId', 'tipoCosecha', 'variedad'
-    ];
+    const camposAuditados = ['cantidadPlantas', 'estado', 'fechaCosechaEstimada', 'observaciones'];
 
-    camposPermitidosCultivo.forEach(campo => {
-      if (cambiosSolicitados[campo] !== undefined && cambiosSolicitados[campo] !== null) {
+    camposAuditados.forEach(campo => {
+      if (cambiosSolicitados[campo] !== undefined) {
         const valorAntiguo = cultivo[campo] !== null ? String(cultivo[campo]) : '';
-        const valorNuevo = String(cambiosSolicitados[campo]);
+        const valorNuevo = cambiosSolicitados[campo] === null ? '' : String(cambiosSolicitados[campo]);
 
         if (valorAntiguo !== valorNuevo) {
           cambiosCultivo.push(`${campo}: '${valorNuevo}'`);
@@ -287,7 +317,7 @@ exports.actualizarCultivo = async (req, res) => {
 
     const detalleCultivo = cambiosCultivo.length > 0 
       ? `Actualizó: ${cambiosCultivo.join(', ')}` 
-      : 'Se actualizó información general del cultivo';
+      : 'No se detectaron cambios en los campos editables';
 
     await Registro.create({
       tipo: 'cultivo',

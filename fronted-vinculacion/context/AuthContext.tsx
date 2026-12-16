@@ -8,6 +8,7 @@ import React, {
   ReactNode,
 } from 'react';
 import { useRouter } from 'next/navigation';
+import axios from 'axios';
 import {
   authService,
   LoginData,
@@ -35,23 +36,32 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     // Verificar si hay un usuario guardado en localStorage
     const checkAuth = async () => {
-      const token = localStorage.getItem('token');
       const savedUser = localStorage.getItem('user');
 
-      if (token && savedUser) {
+      // El backend usa una cookie HttpOnly y no devuelve el JWT en JSON.
+      // El perfil guardado solo sirve para decidir si verificar la cookie.
+      if (savedUser) {
         try {
           setUser(JSON.parse(savedUser));
-          // Opcionalmente, verificar el token con el backend
           const response = await authService.getMe();
           if (response.success) {
             setUser(response.data);
             localStorage.setItem('user', JSON.stringify(response.data));
           }
         } catch (error) {
-          console.error('Error verificando autenticación:', error);
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
-          setUser(null);
+          const apiError = axios.isAxiosError(error) ? error : null;
+          const status = apiError?.response?.status;
+          if (status === 401) {
+            localStorage.removeItem('token');
+            localStorage.removeItem('user');
+            setUser(null);
+          } else if (!apiError?.response) {
+            // Una API temporalmente inaccesible no invalida la cookie ni borra
+            // los datos locales; las rutas del servidor siguen autorizando acciones.
+            console.warn('No se pudo verificar la sesión porque la API no está disponible.');
+          } else {
+            console.error('Error verificando autenticación:', error);
+          }
         }
       }
       setLoading(false);
@@ -64,15 +74,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     try {
       const response = await authService.login(data);
       if (response.success) {
-        localStorage.setItem('token', response.token);
+        if (response.token) localStorage.setItem('token', response.token);
+        else localStorage.removeItem('token');
         localStorage.setItem('user', JSON.stringify(response.data));
         setUser(response.data);
         router.push('/dashboard');
       }
-    } catch (error: any) {
-      throw new Error(
-        error.response?.data?.message || 'Error al iniciar sesión'
-      );
+    } catch (error: unknown) {
+      const apiError = axios.isAxiosError(error) ? error : null;
+      const message = (apiError?.response?.data as { message?: string } | undefined)?.message;
+      if (message) throw new Error(message);
+      if (!apiError?.response) {
+        throw new Error('No hay conexión con el servidor. El backend debe estar disponible en el puerto 8080.');
+      }
+      throw new Error('Error al iniciar sesión');
     }
   };
 
@@ -85,10 +100,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setUser(response.data);
         router.push('/dashboard');
       }
-    } catch (error: any) {
-      throw new Error(
-        error.response?.data?.message || 'Error al registrar usuario'
-      );
+    } catch (error: unknown) {
+      const apiError = axios.isAxiosError(error) ? error : null;
+      const message = (apiError?.response?.data as { message?: string } | undefined)?.message;
+      throw new Error(message || 'Error al registrar usuario');
     }
   };
 

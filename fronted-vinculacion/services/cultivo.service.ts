@@ -6,11 +6,13 @@ export interface Cultivo {
   tipo: 'vegetal' | 'frutal' | 'cereal' | 'hortaliza' | 'leguminosa' | 'otro';
   tipoCosecha: 'unica' | 'multiple';
   nombreNormalizado?: string;
+  portadaImagenId?: number | null;
   area: number;
   unidad: 'metros' | 'hectareas';
   ubicacion?: string;
   fechaSiembra: string;
   fechaCosechaEstimada?: string | null;
+  cantidadPlantas?: number | null;
   estado: 'siembra' | 'crecimiento' | 'floracion' | 'cosecha' | 'completado';
   rendimiento?: number | null;
   unidadRendimiento?: string | null;
@@ -29,7 +31,7 @@ export interface Cultivo {
 
 export interface Cosecha {
   id: number;
-  estado: 'en_curso' | 'culminada';
+  estado: 'en_curso' | 'pendiente_cierre' | 'culminada';
   fechaInicio: string;
   fechaCulminacion?: string | null;
   rendimiento?: number | null;
@@ -37,6 +39,10 @@ export interface Cosecha {
   ingresos?: number | null;
   costos?: number | null;
   gananciaNeta?: number | null;
+  costosAcumulados?: number | null;
+  ingresosAcumulados?: number | null;
+  gananciaNetaAcumulada?: number | null;
+  fechaCierreEconomico?: string | null;
   observaciones?: string | null;
   productos?: ProductoCosecha[];
   cultivoId: number;
@@ -75,7 +81,7 @@ export interface CultivoImagen {
 
 export type CultivoFormData = Omit<
   Cultivo,
-  'id' | 'responsableId' | 'responsable' | 'fechaRegistro'
+  'id' | 'responsableId' | 'responsable' | 'fechaRegistro' | 'area' | 'unidad' | 'rendimiento'
 >;
 
 export const cultivoService = {
@@ -112,6 +118,11 @@ export const cultivoService = {
     return response.data;
   },
 
+  setCoverImage: async (cultivoId: number, imagenId: number) => {
+    const response = await api.put(`/cultivos/${cultivoId}/portada`, { imagenId });
+    return response.data;
+  },
+
   getImageUrl: async (imagenId: number): Promise<string> => {
     const response = await api.get(`/cultivos/imagenes/${imagenId}/archivo`, { responseType: 'blob' });
     return URL.createObjectURL(response.data);
@@ -141,6 +152,21 @@ export const cultivoService = {
 
   startHarvest: async (cultivoId: number, fechaInicio: string) => {
     const response = await api.post(`/cultivos/${cultivoId}/cosechas`, { fechaInicio });
+    return response.data;
+  },
+
+  requestHarvestClosure: async (cosechaId: number, data: {
+    fechaCulminacion: string;
+    rendimiento: number;
+    unidadRendimiento: string;
+    observaciones?: string;
+  }) => {
+    const response = await api.put(`/cultivos/cosechas/${cosechaId}/solicitar-cierre`, data);
+    return response.data;
+  },
+
+  confirmHarvestClosure: async (cosechaId: number, ingresos: number) => {
+    const response = await api.put(`/cultivos/cosechas/${cosechaId}/confirmar-cierre`, { ingresos });
     return response.data;
   },
 

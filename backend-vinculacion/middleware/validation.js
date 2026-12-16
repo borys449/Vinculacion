@@ -134,6 +134,11 @@ exports.validateUsuario = [
 // CULTIVOS
 // ===============================
 exports.validateCultivo = [
+  body('cantidadPlantas')
+    .optional()
+    .isInt({ min: 0, max: 1000000000 })
+    .withMessage('La cantidad de plantas debe ser un número entero igual o mayor que cero'),
+
   body('nombre')
     .notEmpty()
     .withMessage('El nombre del cultivo es requerido')
@@ -159,18 +164,6 @@ exports.validateCultivo = [
     .isIn(['unica', 'multiple'])
     .withMessage('El tipo de cosecha debe ser única o múltiple'),
 
-  body('area')
-    .notEmpty()
-    .withMessage('El área es requerida')
-    .isFloat({ min: 0.01 })
-    .withMessage('El área debe ser un número positivo'),
-
-  body('unidad')
-    .notEmpty()
-    .withMessage('La unidad es requerida')
-    .isIn(['metros', 'hectareas'])
-    .withMessage('Unidad inválida'),
-
   body('ubicacion')
     .optional({ checkFalsy: true })
     .trim()
@@ -181,7 +174,22 @@ exports.validateCultivo = [
     .notEmpty()
     .withMessage('La fecha de siembra es requerida')
     .isISO8601()
-    .withMessage('Fecha inválida'),
+    .withMessage('Fecha inválida')
+    .bail()
+    .custom((value) => {
+      const partes = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Guayaquil',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(new Date());
+      const hoy = Object.fromEntries(partes.map((parte) => [parte.type, parte.value]));
+      const fechaActualEcuador = `${hoy.year}-${hoy.month}-${hoy.day}`;
+      if (String(value).slice(0, 10) > fechaActualEcuador) {
+        throw new Error('La fecha de siembra no puede ser posterior a hoy');
+      }
+      return true;
+    }),
 
   body('loteId')
     .notEmpty()

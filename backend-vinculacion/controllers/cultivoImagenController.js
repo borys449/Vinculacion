@@ -29,6 +29,19 @@ exports.obtenerImagenesCultivo = async (req, res) => {
   }
 };
 
+exports.seleccionarPortadaCultivo = async (req, res) => {
+  try {
+    const cultivo = await buscarCultivoPermitido(req, req.params.id);
+    if (!cultivo) return res.status(404).json({ success: false, message: 'Cultivo no encontrado en esta finca' });
+    const imagen = await CultivoImagen.findOne({ where: { id: req.body.imagenId, cultivoId: cultivo.id } });
+    if (!imagen) return res.status(404).json({ success: false, message: 'La imagen no pertenece al álbum de este cultivo' });
+    await cultivo.update({ portadaImagenId: imagen.id });
+    res.status(200).json({ success: true, message: 'Portada del cultivo actualizada', data: { cultivoId: cultivo.id, imagenId: imagen.id } });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+};
+
 exports.agregarImagenCultivo = async (req, res) => {
   let filename;
   try {
@@ -60,6 +73,7 @@ exports.agregarImagenCultivo = async (req, res) => {
       fincaId: cultivo.fincaId,
       subidoPorId: req.usuario.id,
     });
+    if (!cultivo.portadaImagenId) await cultivo.update({ portadaImagenId: imagen.id });
 
     res.status(201).json({
       success: true,

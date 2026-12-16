@@ -1,4 +1,6 @@
-const { Cultivo, Cosecha, Lote, Registro } = require('../models');
+const { Cultivo, Cosecha, Finca, Lote, Registro } = require('../models');
+const { sequelize } = require('../config/database');
+const { Op } = require('sequelize');
 
 const normalizarNombreCultivo = (nombre) => String(nombre || '')
   .normalize('NFD')
@@ -42,10 +44,44 @@ exports.obtenerHistorialCosechas = async (req, res) => {
       order: [['fechaCulminacion', 'DESC'], ['fechaRegistro', 'DESC']],
     });
 
-    const data = cosechas.map((cosecha) => {
+    // La captura se conserva al cerrar, y cada nuevo cierre acumula costos nuevos
+    // desde la captura previa. La migración inicial reconstruye el mismo acumulado
+    // desde los ciclos históricos existentes.
+    const cultivoIds = [...new Set(cosechas.map((cosecha) => cosecha.cultivoId))];
+    const costosPorCultivo = new Map();
+    for (const cultivoId of cultivoIds) {
+      const cierresOrdenados = cosechas.filter((item) => item.cultivoId === cultivoId)
+        .sort((a, b) => new Date(a.fechaCierreEconomico || a.fechaCulminacion || 0) - new Date(b.fechaCierreEconomico || b.fechaCulminacion || 0));
+      let anterior = 0;
+      for (const cierre of cierresOrdenados) {
+        const costoCapturado = Number(cierre.costosAcumulados);
+        if (Number.isFinite(costoCapturado)) {
+          anterior = costoCapturado;
+          continue;
+        }
+        const fechaCierre = cierre.fechaCierreEconomico || cierre.fechaCulminacion;
+        const costoHastaCierre = Number(await Registro.sum('costo', {
+          where: { cultivoId, fincaId: cierre.fincaId, fecha: { [Op.lte]: fechaCierre } },
+        }) || 0);
+        costosPorCultivo.set(cierre.id, Number(costoHastaCierre.toFixed(2)));
+        anterior = costoHastaCierre;
+      }
+      if (!cierresOrdenados.length) costosPorCultivo.set(cultivoId, anterior);
+    }
+
+    const ultimaCosechaPorCultivo = new Map();
+    for (const cosecha of cosechas) {
+      const actual = ultimaCosechaPorCultivo.get(cosecha.cultivoId);
+      if (!actual || new Date(cosecha.fechaCierreEconomico || cosecha.fechaCulminacion || 0) > new Date(actual.fechaCierreEconomico || actual.fechaCulminacion || 0)) {
+        ultimaCosechaPorCultivo.set(cosecha.cultivoId, cosecha);
+      }
+    }
+    const data = [...ultimaCosechaPorCultivo.values()].map((cosecha) => {
       const item = cosecha.toJSON();
-      item.gananciaNeta = Number(item.ingresos || 0) - Number(item.costos || 0);
-      item.rentable = item.gananciaNeta > 0;
+      item.costos = Number(item.costosAcumulados ?? costosPorCultivo.get(item.id) ?? item.costos ?? 0);
+      item.ingresos = Number(item.ingresosAcumulados ?? item.ingresos ?? 0);
+      item.gananciaNeta = Number(item.gananciaNetaAcumulada ?? (item.ingresos - item.costos));
+      item.rentable = item.gananciaNeta >= 0;
       return item;
     });
     const rentables = data.filter((item) => item.rentable).length;
@@ -58,8 +94,12 @@ exports.obtenerHistorialCosechas = async (req, res) => {
         rentables,
         noRentables: data.length - rentables,
         mensaje: data.length === 0
-          ? `Aún no hay cosechas culminadas de ${nombre} para comparar.`
-          : `${rentables} de ${data.length} cosechas culminadas de ${nombre} fueron rentables.`,
+          ? `Aún no hay cultivos anteriores de ${nombre} con un cierre económico confirmado.`
+          : data.length === 1
+            ? (data[0].rentable
+              ? `El único cultivo anterior de ${nombre} fue rentable; puede ser conveniente volver a sembrarlo.`
+              : `El único cultivo anterior de ${nombre} no fue rentable; revisa sus resultados antes de volver a sembrarlo.`)
+            : `${rentables} de ${data.length} cultivos anteriores de ${nombre} fueron rentables.`,
         cosechas: data,
       },
     });
@@ -74,7 +114,7 @@ exports.obtenerCosechasCultivo = async (req, res) => {
     if (!cultivo) return res.status(404).json({ success: false, message: 'Cultivo no encontrado en esta finca' });
     const cosechas = await Cosecha.findAll({
       where: { cultivoId: cultivo.id, fincaId: cultivo.fincaId },
-      include: [{ model: Registro, as: 'registros', required: false, attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'ingresos', 'observaciones'] }],
+      ...(req.usuario?.tipo === 'administrador' ? { include: [{ model: Registro, as: 'registros', required: false, attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'ingresos', 'observaciones'] }] } : {}),
       order: [['fechaInicio', 'DESC'], ['fechaRegistro', 'DESC']],
     });
     res.status(200).json({ success: true, data: cosechas });
@@ -97,8 +137,8 @@ exports.registrarCosecha = async (req, res) => {
     if (cultivo.tipoCosecha === 'unica' && existentes.length > 0) {
       return res.status(409).json({ success: false, message: 'Este cultivo admite una sola cosecha y ya tiene una registrada' });
     }
-    if (existentes.some((item) => item.estado === 'en_curso')) {
-      return res.status(409).json({ success: false, message: 'Debe culminar la cosecha en curso antes de registrar otra' });
+    if (existentes.some((item) => ['en_curso', 'pendiente_cierre'].includes(item.estado))) {
+      return res.status(409).json({ success: false, message: 'Debe esperar a que el dueño confirme el cierre de la cosecha antes de registrar otra' });
     }
 
     const cosecha = await Cosecha.create({
@@ -124,11 +164,14 @@ exports.actualizarCosecha = async (req, res) => {
     const cosecha = await Cosecha.findOne({ where });
     if (!cosecha) return res.status(404).json({ success: false, message: 'Cosecha no encontrada en esta finca' });
     if (cosecha.estado !== 'en_curso') return res.status(409).json({ success: false, message: 'Solo se puede actualizar una cosecha en curso' });
+    if (['costos', 'ingresos', 'productos'].some((campo) => req.body[campo] !== undefined)) {
+      return res.status(400).json({ success: false, message: 'Los costos se registran como movimientos del cultivo y los ingresos al confirmar el cierre económico.' });
+    }
     const cultivo = await Cultivo.findOne({ where: { id: cosecha.cultivoId, fincaId: cosecha.fincaId } });
     if (!cultivo) return res.status(409).json({ success: false, message: 'La cosecha y el cultivo no pertenecen a la misma finca' });
 
     const cambios = {};
-    for (const campo of ['rendimiento', 'ingresos', 'costos']) {
+    for (const campo of ['rendimiento']) {
       if (req.body[campo] === undefined) continue;
       const valor = Number(req.body[campo]);
       if (!Number.isFinite(valor) || valor < 0) return res.status(400).json({ success: false, message: `${campo} debe ser igual o mayor a cero` });
@@ -140,19 +183,6 @@ exports.actualizarCosecha = async (req, res) => {
       cambios.unidadRendimiento = unidad;
     }
     if (req.body.observaciones !== undefined) cambios.observaciones = String(req.body.observaciones || '').trim() || null;
-    if (req.body.productos !== undefined) {
-      if (!Array.isArray(req.body.productos)) return res.status(400).json({ success: false, message: 'Los productos deben enviarse como una lista' });
-      for (const producto of req.body.productos) {
-        if (!producto.nombre?.trim() || producto.nombre.trim().length > 150 || !Number.isFinite(Number(producto.costo)) || Number(producto.costo) < 0 || !Number.isFinite(Number(producto.cantidad)) || Number(producto.cantidad) < 0 || !esFechaValida(producto.fecha) || !['semilla', 'fertilizante', 'insecticida', 'fungicida', 'herbicida', 'otro'].includes(producto.tipo)) {
-          return res.status(400).json({ success: false, message: 'Cada producto requiere nombre, cantidad y costo válidos' });
-        }
-      }
-      cambios.productos = req.body.productos.map((producto) => ({ ...producto, nombre: String(producto.nombre).trim(), tipo: String(producto.tipo || 'otro').trim(), unidad: String(producto.unidad || '').trim() }));
-      const costosProductos = cambios.productos.reduce((total, producto) => total + Number(producto.costo || 0), 0);
-      const costosPreviosProductos = (cosecha.productos || []).reduce((total, producto) => total + Number(producto.costo || 0), 0);
-      const costosBase = Math.max(0, Number(cosecha.costos || 0) - costosPreviosProductos);
-      cambios.costos = costosBase + costosProductos;
-    }
     await cosecha.update(cambios);
     res.status(200).json({ success: true, message: 'Datos de la cosecha actualizados', data: cosecha });
   } catch (error) {
@@ -160,74 +190,141 @@ exports.actualizarCosecha = async (req, res) => {
   }
 };
 
-exports.culminarCosecha = async (req, res) => {
+exports.solicitarCierreCosecha = async (req, res) => {
   try {
     const where = { id: req.params.cosechaId };
     if (req.usuario?.fincaId) where.fincaId = req.usuario.fincaId;
-    const cosecha = await Cosecha.findOne({ where, include: [{ model: Cultivo, as: 'cultivo', required: true }] });
+    const cosecha = await Cosecha.findOne({ where });
     if (!cosecha) return res.status(404).json({ success: false, message: 'Cosecha no encontrada en esta finca' });
-    if (cosecha.cultivo?.fincaId !== cosecha.fincaId) {
-      return res.status(409).json({ success: false, message: 'La cosecha y el cultivo no pertenecen a la misma finca' });
-    }
     if (cosecha.estado !== 'en_curso') {
-      return res.status(409).json({ success: false, message: 'Esta cosecha ya fue culminada y sus resultados no se pueden cambiar' });
+      return res.status(409).json({ success: false, message: 'Solo se puede enviar al dueño una cosecha que esté en curso' });
     }
 
     const fechaCulminacion = req.body.fechaCulminacion;
-    const rendimiento = req.body.rendimiento ?? cosecha.rendimiento ?? 0;
-    const unidadRendimiento = req.body.unidadRendimiento ?? cosecha.unidadRendimiento ?? 'kg';
-    const ingresos = req.body.ingresos ?? cosecha.ingresos ?? 0;
-    const costos = req.body.costos ?? cosecha.costos ?? 0;
-    const observaciones = req.body.observaciones ?? cosecha.observaciones;
-    const rendimientoNumero = Number(rendimiento);
-    const ingresosNumero = Number(ingresos);
-    const costosNumero = Number(costos);
+    const rendimientoNumero = Number(req.body.rendimiento);
     if (!esFechaValida(fechaCulminacion) || fechaCulminacion < cosecha.fechaInicio) {
       return res.status(400).json({ success: false, message: 'La fecha de culminación debe ser válida y no anterior al inicio' });
     }
-    if (!Number.isFinite(rendimientoNumero) || rendimientoNumero < 0) {
+    if (fechaCulminacion > new Date().toISOString().slice(0, 10)) {
+      return res.status(400).json({ success: false, message: 'La fecha de cosecha no puede ser posterior a hoy' });
+    }
+    if (req.body.rendimiento === undefined || !Number.isFinite(rendimientoNumero) || rendimientoNumero < 0) {
       return res.status(400).json({ success: false, message: 'El rendimiento debe ser un número igual o mayor a cero' });
     }
-    if (!Number.isFinite(ingresosNumero) || ingresosNumero < 0 || !Number.isFinite(costosNumero) || costosNumero < 0) {
-      return res.status(400).json({ success: false, message: 'Ingresos y costos deben ser números iguales o mayores a cero' });
-    }
-    const unidad = String(unidadRendimiento || '').trim();
+    const unidad = String(req.body.unidadRendimiento || '').trim();
     if (!unidad || unidad.length > 50) {
       return res.status(400).json({ success: false, message: 'Indique la unidad del rendimiento (máximo 50 caracteres)' });
     }
-
-    const productos = Array.isArray(req.body.productos) ? req.body.productos : cosecha.productos || [];
-    for (const producto of productos) {
-      if (!producto.nombre?.trim() || producto.nombre.trim().length > 150 || !Number.isFinite(Number(producto.costo)) || Number(producto.costo) < 0 || !Number.isFinite(Number(producto.cantidad)) || Number(producto.cantidad) < 0 || !esFechaValida(producto.fecha) || !['semilla', 'fertilizante', 'insecticida', 'fungicida', 'herbicida', 'otro'].includes(producto.tipo)) {
-        return res.status(400).json({ success: false, message: 'Cada producto requiere nombre, tipo, cantidad, costo y fecha válidos' });
-      }
-    }
-    const costosProductos = productos.reduce((total, producto) => total + Number(producto.costo || 0), 0);
-    const costosPreviosProductos = (cosecha.productos || []).reduce((total, producto) => total + Number(producto.costo || 0), 0);
-    const costosBase = Math.max(0, Number(cosecha.costos || 0) - costosPreviosProductos);
-    const costosFinales = costosBase + costosProductos;
-    if (!Number.isFinite(costosFinales)) {
-      return res.status(400).json({ success: false, message: 'Los costos totales no pueden ser menores que los productos registrados' });
-    }
-    const gananciaNeta = Number((ingresosNumero - costosFinales).toFixed(2));
     await cosecha.update({
-      estado: 'culminada',
+      estado: 'pendiente_cierre',
       fechaCulminacion,
       rendimiento: rendimientoNumero,
       unidadRendimiento: unidad,
-      ingresos: ingresosNumero,
-      costos: costosFinales,
-      gananciaNeta,
-      observaciones: String(observaciones || '').trim() || null,
-      productos,
+      observaciones: String(req.body.observaciones || '').trim() || null,
     });
 
-    res.status(200).json({
-      success: true,
-      message: 'Cosecha culminada y resultados guardados',
-      data: { ...cosecha.toJSON(), rentable: gananciaNeta > 0 },
-    });
+    res.status(200).json({ success: true, message: 'Cosecha enviada al dueño para confirmar el cierre económico', data: cosecha });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }
 };
+
+exports.confirmarCierreCosecha = async (req, res) => {
+  if (req.usuario?.tipo !== 'administrador') {
+    return res.status(403).json({ success: false, message: 'Solo el dueño de la finca puede registrar los ingresos y confirmar el cierre económico.' });
+  }
+
+  const ingresos = Number(req.body.ingresos);
+  if (req.body.ingresos === undefined || !Number.isFinite(ingresos) || ingresos < 0) {
+    return res.status(400).json({ success: false, message: 'Registra los ingresos de esta cosecha como un valor igual o mayor a cero.' });
+  }
+
+  const transaction = await sequelize.transaction();
+  try {
+    const cosecha = await Cosecha.findByPk(req.params.cosechaId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!cosecha) {
+      await transaction.rollback();
+      return res.status(404).json({ success: false, message: 'Cosecha no encontrada en esta finca' });
+    }
+    if (cosecha.estado !== 'pendiente_cierre') {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, message: 'La cosecha ya no está pendiente de confirmación económica.' });
+    }
+    const cultivo = await Cultivo.findOne({ where: { id: cosecha.cultivoId, fincaId: cosecha.fincaId }, transaction });
+    if (!cultivo) {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, message: 'La cosecha y el cultivo no pertenecen a la misma finca.' });
+    }
+    if (!Number.isInteger(Number(cultivo.loteId))) {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, message: 'El cultivo debe conservar su lote asociado para cerrar la cosecha.' });
+    }
+    const propietario = await Finca.findOne({ where: { id: cultivo.fincaId, propietarioId: req.usuario.id }, transaction });
+    if (!propietario) {
+      await transaction.rollback();
+      return res.status(403).json({ success: false, message: 'Solo el propietario de esta finca puede confirmar su cierre económico.' });
+    }
+
+    const cierreAnterior = await Cosecha.findOne({
+      where: { cultivoId: cultivo.id, estado: 'culminada' },
+      order: [['fechaCierreEconomico', 'DESC'], ['id', 'DESC']],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    const costosDelCierreAnterior = Number(cierreAnterior?.costosAcumulados ?? 0);
+    const fechaCierreAnterior = cierreAnterior?.fechaCierreEconomico || cierreAnterior?.fechaCulminacion;
+    const nuevosCostos = Number((await Registro.sum('costo', {
+      where: {
+        cultivoId: cultivo.id,
+        fincaId: cultivo.fincaId,
+        ...(fechaCierreAnterior ? { fechaRegistro: { [Op.gt]: fechaCierreAnterior } } : {}),
+      },
+      transaction,
+    }) || 0).toFixed(2));
+    const costosAcumulados = Number((costosDelCierreAnterior + nuevosCostos).toFixed(2));
+    const ingresosAcumulados = Number((Number(cierreAnterior?.ingresosAcumulados ?? 0) + ingresos).toFixed(2));
+    const gananciaNetaAcumulada = Number((ingresosAcumulados - costosAcumulados).toFixed(2));
+    const fechaRegistro = new Date();
+    const fincaLote = await Lote.findByPk(cultivo.loteId, { transaction });
+
+    await Registro.create({
+      tipo: 'cultivo',
+      categoria: 'Cierre económico de cosecha',
+      descripcion: `Ingreso registrado por el dueño para la cosecha de ${cultivo.nombre}, lote ${fincaLote?.nombre || 'sin nombre'}.`,
+      fecha: fechaRegistro,
+      cantidad: cosecha.rendimiento,
+      unidad: ['kg', 'toneladas', 'litros', 'unidades', 'metros', 'hectareas', 'otro'].includes(cosecha.unidadRendimiento) ? cosecha.unidadRendimiento : 'otro',
+      costo: 0,
+      ingresos,
+      observaciones: `Cierre económico confirmado el ${fechaRegistro.toISOString()}`,
+      cultivoId: cultivo.id,
+      cosechaId: cosecha.id,
+      ganadoId: null,
+      loteId: cultivo.loteId,
+      fincaId: cultivo.fincaId,
+      registradoPorId: req.usuario.id,
+    }, { transaction });
+
+    await cosecha.update({
+      estado: 'culminada',
+      costos: costosAcumulados,
+      ingresos: ingresosAcumulados,
+      gananciaNeta: gananciaNetaAcumulada,
+      costosAcumulados,
+      ingresosAcumulados,
+      gananciaNetaAcumulada,
+      fechaCierreEconomico: fechaRegistro,
+    }, { transaction });
+    await transaction.commit();
+    res.status(200).json({ success: true, message: 'Ingreso registrado y cierre económico confirmado', data: cosecha });
+  } catch (error) {
+    await transaction.rollback();
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return res.status(409).json({ success: false, message: 'Los ingresos de esta cosecha ya fueron registrados y confirmados.' });
+    }
+    res.status(400).json({ success: false, message: error.message });
+  }
+};
+
+// Alias temporal para clientes antiguos: solo envía la cosecha a revisión del dueño.
+exports.culminarCosecha = exports.solicitarCierreCosecha;

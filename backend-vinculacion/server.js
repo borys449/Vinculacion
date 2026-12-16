@@ -98,7 +98,7 @@ app.get('/', (req, res) => {
 // Manejo de errores
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 8080;
 
 // Levantar el servidor solo si no estamos en entorno de pruebas y si es el archivo principal
 if (process.env.NODE_ENV !== 'test') {

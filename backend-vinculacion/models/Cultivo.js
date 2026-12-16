@@ -20,6 +20,10 @@ const Cultivo = sequelize.define('Cultivo', {
     allowNull: false,
     defaultValue: '',
   },
+  portadaImagenId: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+  },
   tipo: {
     type: DataTypes.ENUM('vegetal', 'frutal', 'cereal', 'hortaliza', 'leguminosa', 'otro'),
     allowNull: false,
@@ -59,6 +63,11 @@ const Cultivo = sequelize.define('Cultivo', {
   fechaCosechaEstimada: {
     type: DataTypes.DATEONLY,
     allowNull: true
+  },
+  cantidadPlantas: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    validate: { min: 0 },
   },
   estado: {
     type: DataTypes.ENUM('siembra', 'crecimiento', 'floracion', 'cosecha', 'completado'),

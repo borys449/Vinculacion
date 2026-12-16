@@ -140,6 +140,7 @@ const obtenerIncludeRegistros = () => {
   const inc = [
     { model: Usuario, as: 'registradoPor', attributes: ['id', 'nombre', 'tipo', 'area'], required: false },
     { model: Cultivo, as: 'cultivo', attributes: ['id', 'nombre'], required: false },
+    { model: Cosecha, as: 'cosecha', attributes: ['id', 'estado', 'fechaInicio', 'fechaCulminacion'], required: false },
     { model: Ganado, as: 'ganado', attributes: ['id', 'identificacion'], required: false }
   ];
   if (Lote) {
@@ -210,6 +211,20 @@ exports.crearRegistro = async (req, res) => {
       }
     }
 
+    if (datosCreacion.cultivoId) {
+      if (!datosCreacion.fincaId) return res.status(400).json({ success: false, message: 'El cultivo debe pertenecer a una finca.' });
+      const cultivo = await Cultivo.findOne({ where: { id: datosCreacion.cultivoId, fincaId: datosCreacion.fincaId } });
+      if (!cultivo) return res.status(400).json({ success: false, message: 'El cultivo seleccionado no pertenece a esta finca.' });
+      datosCreacion.tipo = 'cultivo';
+      datosCreacion.loteId = cultivo.loteId;
+      if (Number(datosCreacion.ingresos || 0) !== 0) {
+        return res.status(400).json({ success: false, message: 'Los ingresos del cultivo se registran al confirmar el cierre económico de una cosecha.' });
+      }
+    }
+
+    // Los asientos nuevos de gastos se asocian al cultivo, nunca a una cosecha.
+    delete datosCreacion.cosechaId;
+
     if (!datosCreacion.costo) datosCreacion.costo = 0;
     if (!datosCreacion.ingresos) datosCreacion.ingresos = 0;
     if (!datosCreacion.cantidad) datosCreacion.cantidad = 0;
@@ -228,13 +243,33 @@ exports.crearRegistro = async (req, res) => {
 // @access  Private
 exports.actualizarRegistro = async (req, res) => {
   try {
-    const registro = await Registro.findByPk(req.params.id);
+    const where = { id: req.params.id };
+    if (req.usuario?.fincaId) where.fincaId = req.usuario.fincaId;
+    const registro = await Registro.findOne({ where });
 
     if (!registro) {
       return res.status(404).json({ success: false, message: 'Registro no encontrado' });
     }
 
-    await registro.update(req.body);
+    if (registro.categoria === 'Cierre económico de cosecha') {
+      return res.status(409).json({ success: false, message: 'El asiento del cierre económico no se puede modificar.' });
+    }
+    const cultivoId = req.body.cultivoId ?? registro.cultivoId;
+    if (cultivoId) {
+      const cultivo = await Cultivo.findOne({ where: { id: cultivoId, fincaId: registro.fincaId } });
+      if (!cultivo) return res.status(400).json({ success: false, message: 'El cultivo seleccionado no pertenece a esta finca' });
+    }
+    const cambios = { ...req.body };
+    cambios.cosechaId = null;
+    if (cultivoId) {
+      cambios.tipo = 'cultivo';
+      const cultivo = await Cultivo.findByPk(cultivoId);
+      cambios.loteId = cultivo.loteId;
+      if (Number(cambios.ingresos || 0) !== 0) {
+        return res.status(400).json({ success: false, message: 'Los ingresos del cultivo se registran al confirmar el cierre económico de una cosecha.' });
+      }
+    }
+    await registro.update(cambios);
     res.status(200).json({ success: true, data: registro });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -246,10 +281,16 @@ exports.actualizarRegistro = async (req, res) => {
 // @access  Private
 exports.eliminarRegistro = async (req, res) => {
   try {
-    const registro = await Registro.findByPk(req.params.id);
+    const where = { id: req.params.id };
+    if (req.usuario?.fincaId) where.fincaId = req.usuario.fincaId;
+    const registro = await Registro.findOne({ where });
 
     if (!registro) {
       return res.status(404).json({ success: false, message: 'Registro no encontrado' });
+    }
+
+    if (registro.categoria === 'Cierre económico de cosecha') {
+      return res.status(409).json({ success: false, message: 'El asiento del cierre económico no se puede eliminar.' });
     }
 
     await registro.destroy();
