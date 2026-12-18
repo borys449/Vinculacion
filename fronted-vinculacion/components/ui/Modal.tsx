@@ -49,7 +49,7 @@ export default function Modal({
       {/* Modal */}
       <div className="flex min-h-full items-center justify-center p-4">
         <div
-          className={`relative bg-white rounded-lg shadow-xl ${sizeClasses[size]} w-full max-h-[90vh] overflow-y-auto`}
+          className={`relative bg-white rounded-lg shadow-xl border border-gray-200 dark:border-slate-700 ${sizeClasses[size]} w-full max-h-[90vh] overflow-y-auto`}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
@@ -57,7 +57,7 @@ export default function Modal({
             <h3 className="text-xl font-semibold text-gray-900">{title}</h3>
             <button
               onClick={onClose}
-              className="text-gray-400 hover:text-gray-600 transition-colors"
+              className="text-slate-500 hover:text-slate-800 dark:text-slate-300 dark:hover:text-white transition-colors"
               aria-label="Cerrar modal"
             >
               <FiX className="h-6 w-6" />
