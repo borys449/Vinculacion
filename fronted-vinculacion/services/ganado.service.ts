@@ -53,6 +53,101 @@ interface ApiResponse<T> {
   advertenciasBiologicas?: string[];
 }
 
+export interface ProductoInventarioSaldo {
+  id: number;
+  nombre: string;
+  categoria: string;
+  unidad: string;
+  existencia: number;
+  valorEstimado: number;
+  costoUnitario: number;
+}
+
+export interface ConsumoLote {
+  id: number;
+  fincaId: number;
+  loteId: number | null;
+  loteNombreSnapshot: string;
+  ganadoId?: number | null;
+  productoInventarioId: number;
+  productoNombreSnapshot: string;
+  categoriaSnapshot?: string | null;
+  unidadSnapshot: string;
+  movimientoInventarioId: number;
+  operacionId?: string | null;
+  fecha: string;
+  cantidad: number | string;
+  costoUnitario: number | string;
+  costoTotal: number | string;
+  observaciones?: string | null;
+  registradoPorId: number;
+  fechaRegistro: string;
+  lote?: {
+    id: number;
+    nombre: string;
+    tipo: string;
+  } | null;
+  ganado?: {
+    id: number;
+    identificacion: string;
+    tipo: string;
+    cantidad: number;
+  } | null;
+  productoInventario?: {
+    id: number;
+    nombre: string;
+    categoria: string;
+    unidad: string;
+  } | null;
+  registradoPor?: {
+    id: number;
+    nombre: string;
+  } | null;
+}
+
+export interface ProductoConsumidoResumen {
+  productoInventarioId: number;
+  nombre: string;
+  categoria: string;
+  unidad: string;
+  cantidadTotal: number;
+  costoTotal: number;
+  costoUnitarioPromedio: number;
+  cantidadRegistros: number;
+}
+
+export interface ResumenConsumoPorLote {
+  loteId: number;
+  loteNombre: string;
+  gastoAcumulado: number;
+  cantidadRegistros: number;
+  ultimaFecha: string;
+  productosResumen: ProductoConsumidoResumen[];
+}
+
+export interface ConsumoLoteListadoResponse {
+  consumos: ConsumoLote[];
+  productosInventario: ProductoInventarioSaldo[];
+  resumen: {
+    gastoAcumulado: number;
+    totalRegistros: number;
+    productosUtilizados: number;
+    productosResumen: ProductoConsumidoResumen[];
+    porLote: ResumenConsumoPorLote[];
+  };
+}
+
+export interface RegistrarConsumoLotePayload {
+  loteId: number;
+  ganadoId?: number | null;
+  productoInventarioId: number;
+  fecha: string;
+  cantidad: number;
+  observaciones?: string;
+  operacionId?: string;
+  fincaId?: number | string | null;
+}
+
 export const ganadoService = {
   getAll: async (params?: {
     search?: string;
@@ -128,6 +223,45 @@ export const ganadoService = {
     const activeFincaId = fincaId ?? getFincaActivaId();
     const response = await api.delete(`/ganado/${id}`, {
       params: activeFincaId ? { fincaId: Number(activeFincaId) } : undefined,
+    });
+    return response.data;
+  },
+
+  getConsumosLote: async (params?: {
+    loteId?: number;
+    ganadoId?: number;
+    productoInventarioId?: number;
+    fincaId?: number | string | null;
+  }) => {
+    const activeFincaId = params?.fincaId ?? getFincaActivaId();
+    const queryParams = {
+      ...(params?.loteId ? { loteId: params.loteId } : {}),
+      ...(params?.ganadoId ? { ganadoId: params.ganadoId } : {}),
+      ...(params?.productoInventarioId
+        ? { productoInventarioId: params.productoInventarioId }
+        : {}),
+      ...(activeFincaId ? { fincaId: Number(activeFincaId) } : {}),
+    };
+    const response = await api.get<ApiResponse<ConsumoLoteListadoResponse>>(
+      '/ganado/consumos-lote',
+      {
+        params: queryParams,
+        headers: activeFincaId ? { 'x-finca-id': String(Number(activeFincaId)) } : undefined,
+      }
+    );
+    return response.data;
+  },
+
+  registrarConsumoLote: async (data: RegistrarConsumoLotePayload) => {
+    const activeFincaId = data.fincaId ?? getFincaActivaId();
+    const payload = {
+      ...data,
+      ...(activeFincaId ? { fincaId: Number(activeFincaId) } : {}),
+    };
+    const response = await api.post<
+      ApiResponse<ConsumoLote> & { productoActualizado?: ProductoInventarioSaldo | null }
+    >('/ganado/consumos-lote', payload, {
+      headers: activeFincaId ? { 'x-finca-id': String(Number(activeFincaId)) } : undefined,
     });
     return response.data;
   },

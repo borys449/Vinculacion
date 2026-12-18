@@ -1,4 +1,4 @@
-const { Lote, Usuario, Registro, Cultivo, Ganado, Finca } = require('../models');
+const { Lote, Usuario, Registro, Cultivo, Ganado, Finca, ConsumoLote } = require('../models');
 const {
   clampAndAdaptPolygonToFincaAndLotes,
   extractPolygonCoordinates,
@@ -474,6 +474,14 @@ exports.eliminarLote = async (req, res) => {
         await Registro.update({ loteId: null }, { where: { loteId: idLote } });
       } catch (e) {
         console.warn('Aviso al desvincular registros del lote:', e.message);
+      }
+    }
+
+    if (ConsumoLote && typeof ConsumoLote.update === 'function') {
+      try {
+        await ConsumoLote.update({ loteId: null }, { where: { loteId: idLote } });
+      } catch (e) {
+        console.warn('Aviso al desvincular consumos del lote:', e.message);
       }
     }
 
