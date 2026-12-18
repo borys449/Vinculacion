@@ -9,7 +9,7 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 const Input = forwardRef<HTMLInputElement, InputProps>(
-  ({ label, error, icon, rightElement, className = '', value, type, suggestions, onChange, onBlur, ...props }, ref) => {
+  ({ label, error, icon, rightElement, className = '', value, type, suggestions, onChange, onBlur, onWheel, ...props }, ref) => {
     const [query, setQuery] = useState('');
     const [focused, setFocused] = useState(false);
     const localRef = useRef<HTMLInputElement>(null);
@@ -38,6 +38,16 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
       }, 200);
       if (onBlur) {
         onBlur(e);
+      }
+    };
+
+    const handleWheel = (e: React.WheelEvent<HTMLInputElement>) => {
+      // Evita que al hacer scroll sobre la página o un modal cambie accidentalmente un input numérico
+      if (type === 'number') {
+        e.currentTarget.blur();
+      }
+      if (onWheel) {
+        onWheel(e);
       }
     };
 
@@ -114,7 +124,8 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
             onChange={handleChange}
             onFocus={handleFocus}
             onBlur={handleBlur}
-            className={`block w-full rounded-lg border ${
+            onWheel={handleWheel}
+            className={`block w-full rounded-lg border bg-white ${
               error
                 ? 'border-red-300 focus:ring-red-500 focus:border-red-500'
                 : 'border-gray-300 focus:ring-green-500 focus:border-green-500'
@@ -183,7 +194,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         )}
         <select
           ref={ref}
-          className={`block w-full rounded-lg border ${
+          className={`block w-full rounded-lg border bg-white ${
             error
               ? 'border-red-300 focus:ring-red-500 focus:border-red-500'
               : 'border-gray-300 focus:ring-green-500 focus:border-green-500'
@@ -234,7 +245,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
         <textarea
           ref={ref}
           rows={rows}
-          className={`block w-full rounded-lg border ${
+          className={`block w-full rounded-lg border bg-white ${
             error
               ? 'border-red-300 focus:ring-red-500 focus:border-red-500'
               : 'border-gray-300 focus:ring-green-500 focus:border-green-500'

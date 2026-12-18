@@ -7,7 +7,7 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { inventarioService } from '@/services/inventario.service';
 
-type Tipo = 'compra' | 'venta';
+type Tipo = 'compra' | 'venta' | 'consumo';
 type Linea = { key: string; nombre: string; categoria: string; unidad: string; fuente: string; fuenteId: string; cantidad: string; precioUnitario: string };
 type ProductoInsumo = { id: number; nombre: string; categoria: string; unidad: string; existencia: number; valorEstimado: number };
 type ProductoDisponible = { id: string; fuente: 'registro' | 'ganado'; registroId?: number; ganadoId?: number; nombre: string; categoria: string; cantidadDisponible: number; unidad: string; lote: string | null; origen: string };
@@ -89,6 +89,6 @@ export default function MovimientosPage() {
         <div className="flex flex-wrap items-center justify-between gap-3"><button type="button" onClick={() => setLineas([...lineas, nuevaLinea()])} className="text-sm font-semibold text-green-800">+ Agregar producto</button><div className="flex items-center gap-4"><strong>Total {money(total)}</strong><Button type="submit" loading={saving}>Guardar {tipo === 'compra' ? 'compra' : 'venta'}</Button></div></div>
       </form>
     </Card>
-    <Card title="Movimientos recientes" subtitle="Compras y ventas registradas para esta finca."><div className="divide-y p-5">{loading ? <p>Cargando…</p> : movimientos.length ? movimientos.map((m) => <article key={m.id} className="flex flex-wrap justify-between gap-3 py-3"><div><span className={`mr-2 rounded-full px-2 py-1 text-xs ${m.tipo === 'compra' ? 'bg-blue-100 text-blue-800' : 'bg-green-100 text-green-800'}`}>{m.tipo === 'compra' ? 'Compra' : 'Venta'}</span><span className="text-sm text-gray-500">{m.fecha} · {m.contraparte || 'Sin contraparte'}</span><div className="mt-1 text-sm">{m.detalles?.map((d) => `${d.nombreSnapshot} (${d.cantidad} ${d.unidad})`).join(' · ')}</div></div><strong>{money(m.importeTotal)}</strong></article>) : <p className="text-sm text-gray-500">Aún no hay compras ni ventas.</p>}</div></Card>
+    <Card title="Movimientos recientes" subtitle="Compras, ventas y consumos de inventario registrados para esta finca."><div className="divide-y p-5">{loading ? <p>Cargando…</p> : movimientos.length ? movimientos.map((m) => <article key={m.id} className="flex flex-wrap justify-between gap-3 py-3"><div><span className={`mr-2 rounded-full px-2 py-1 text-xs ${m.tipo === 'compra' ? 'bg-blue-100 text-blue-800' : m.tipo === 'consumo' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'}`}>{m.tipo === 'compra' ? 'Compra' : m.tipo === 'consumo' ? 'Consumo' : 'Venta'}</span><span className="text-sm text-gray-500">{m.fecha} · {m.contraparte || 'Sin contraparte'}</span><div className="mt-1 text-sm">{m.detalles?.map((d) => `${d.nombreSnapshot} (${d.cantidad} ${d.unidad})`).join(' · ')}</div></div><strong>{money(m.importeTotal)}</strong></article>) : <p className="text-sm text-gray-500">Aún no hay compras ni ventas.</p>}</div></Card>
   </div></DashboardLayout></ProtectedRoute>;
 }
