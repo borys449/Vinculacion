@@ -165,6 +165,8 @@ Ganado.hasMany(DetalleInventario, { foreignKey: 'ganadoId', as: 'ventasInventari
 DetalleInventario.belongsTo(Ganado, { foreignKey: 'ganadoId', as: 'animalVendido' });
 Cultivo.hasMany(DetalleInventario, { foreignKey: 'cultivoDestinoId', as: 'consumosInventario' });
 DetalleInventario.belongsTo(Cultivo, { foreignKey: 'cultivoDestinoId', as: 'cultivoDestino' });
+Cosecha.hasMany(DetalleInventario, { foreignKey: 'cosechaDestinoId', as: 'consumosInventario' });
+DetalleInventario.belongsTo(Cosecha, { foreignKey: 'cosechaDestinoId', as: 'cosechaDestino' });
 Ganado.hasMany(DetalleInventario, { foreignKey: 'ganadoDestinoId', as: 'consumosInventario' });
 DetalleInventario.belongsTo(Ganado, { foreignKey: 'ganadoDestinoId', as: 'animalDestino' });
 

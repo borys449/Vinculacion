@@ -163,7 +163,7 @@ export default Input;
 interface SelectProps extends InputHTMLAttributes<HTMLSelectElement> {
   label?: string;
   error?: string;
-  options: { value: string | number; label: string }[];
+  options: { value: string | number; label: string; disabled?: boolean }[];
 }
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
@@ -191,9 +191,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           {...selectProps}
           {...props}
         >
-          <option value="">Seleccionar...</option>
+          {!options.some((option) => String(option.value) === '') && <option value="">Seleccionar...</option>}
           {options.map((option) => (
-            <option key={option.value} value={option.value}>
+            <option key={option.value} value={option.value} disabled={option.disabled}>
               {option.label}
             </option>
           ))}

@@ -1,4 +1,4 @@
-const { Cultivo, CultivoImagen, Lote } = require('../models');
+const { Cultivo, CultivoImagen, Lote, Registro } = require('../models');
 const { saveCultivoImage, getCultivoImagePath } = require('../utils/cultivoImage');
 const fs = require('node:fs/promises');
 
@@ -46,9 +46,20 @@ exports.seleccionarPortadaCultivo = async (req, res) => {
   try {
     const cultivo = await buscarCultivoPermitido(req, req.params.id);
     if (!cultivo) return res.status(404).json({ success: false, message: 'Cultivo no encontrado en esta finca' });
+    if (cultivo.estado === 'completado') return res.status(409).json({ success: false, message: 'El cultivo está completado; su álbum solo está disponible para consulta.' });
     const imagen = await CultivoImagen.findOne({ where: { id: req.body.imagenId, cultivoId: cultivo.id } });
     if (!imagen) return res.status(404).json({ success: false, message: 'La imagen no pertenece al álbum de este cultivo' });
     await cultivo.update({ portadaImagenId: imagen.id });
+    await Registro.create({
+      tipo: 'cultivo',
+      categoria: 'Cambio de portada',
+      descripcion: `Se seleccionó “${imagen.titulo}” como portada del cultivo ${cultivo.nombre}.`,
+      fecha: new Date(),
+      cultivoId: cultivo.id,
+      fincaId: cultivo.fincaId,
+      loteId: cultivo.loteId,
+      registradoPorId: req.usuario.id,
+    });
     res.status(200).json({ success: true, message: 'Portada del cultivo actualizada', data: { cultivoId: cultivo.id, imagenId: imagen.id } });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -60,6 +71,7 @@ exports.agregarImagenCultivo = async (req, res) => {
   try {
     const cultivo = await buscarCultivoPermitido(req, req.params.id);
     if (!cultivo) return res.status(404).json({ success: false, message: 'Cultivo no encontrado en esta finca' });
+    if (cultivo.estado === 'completado') return res.status(409).json({ success: false, message: 'El cultivo está completado; su álbum solo está disponible para consulta.' });
 
     const titulo = String(req.body.titulo || '').trim();
     const descripcion = String(req.body.descripcion || '').trim();
@@ -87,6 +99,17 @@ exports.agregarImagenCultivo = async (req, res) => {
       subidoPorId: req.usuario.id,
     });
     if (!cultivo.portadaImagenId) await cultivo.update({ portadaImagenId: imagen.id });
+    await Registro.create({
+      tipo: 'cultivo',
+      categoria: 'Imagen agregada al álbum',
+      descripcion: `Se agregó “${imagen.titulo}” al álbum del cultivo ${cultivo.nombre} (${etapa}).`,
+      fecha: new Date(),
+      observaciones: descripcion || null,
+      cultivoId: cultivo.id,
+      fincaId: cultivo.fincaId,
+      loteId: cultivo.loteId,
+      registradoPorId: req.usuario.id,
+    });
 
     res.status(201).json({
       success: true,

@@ -4,7 +4,7 @@ const { sequelize } = require('../config/database');
 module.exports = sequelize.define('MovimientoInventario', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   fincaId: { type: DataTypes.INTEGER, allowNull: false },
-  tipo: { type: DataTypes.ENUM('compra', 'venta'), allowNull: false },
+  tipo: { type: DataTypes.ENUM('compra', 'venta', 'consumo'), allowNull: false },
   fecha: { type: DataTypes.DATEONLY, allowNull: false },
   contraparte: { type: DataTypes.STRING(180), allowNull: true },
   comprobante: { type: DataTypes.STRING(100), allowNull: true },

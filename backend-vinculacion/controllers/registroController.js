@@ -246,6 +246,7 @@ exports.crearRegistro = async (req, res) => {
       if (!datosCreacion.fincaId) return res.status(400).json({ success: false, message: 'El cultivo debe pertenecer a una finca.' });
       const cultivo = await Cultivo.findOne({ where: { id: datosCreacion.cultivoId, fincaId: datosCreacion.fincaId } });
       if (!cultivo) return res.status(400).json({ success: false, message: 'El cultivo seleccionado no pertenece a esta finca.' });
+      if (cultivo.estado === 'completado') return res.status(409).json({ success: false, message: 'El cultivo está completado y solo se permite consultar su información.' });
       datosCreacion.tipo = 'cultivo';
       datosCreacion.loteId = cultivo.loteId;
       if (Number(datosCreacion.ingresos || 0) !== 0) {
@@ -283,8 +284,13 @@ exports.actualizarRegistro = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Registro no encontrado' });
     }
 
-    if (registro.categoria === 'Cierre económico de cosecha') {
-      return res.status(409).json({ success: false, message: 'El asiento del cierre económico no se puede modificar.' });
+    if (['Cierre económico de cosecha', 'Aporte de cosecha', 'Seguimiento de cosecha'].includes(registro.categoria)) {
+      return res.status(409).json({ success: false, message: 'Los registros de seguimiento de cosecha son históricos y no se pueden modificar.' });
+    }
+
+    if (registro.cultivoId) {
+      const cultivoActual = await Cultivo.findOne({ where: { id: registro.cultivoId, fincaId: registro.fincaId } });
+      if (cultivoActual?.estado === 'completado') return res.status(409).json({ success: false, message: 'No se pueden modificar movimientos de un cultivo completado.' });
     }
 
     const cultivoId = req.body.cultivoId ?? registro.cultivoId;
@@ -298,6 +304,9 @@ exports.actualizarRegistro = async (req, res) => {
       const cultivo = await Cultivo.findOne({ where: cultivoWhere });
       if (!cultivo) {
         return res.status(400).json({ success: false, message: 'El cultivo seleccionado no pertenece a esta finca' });
+      }
+      if (cultivo.estado === 'completado' || (registro.cultivoId && Number(registro.cultivoId) !== Number(cultivo.id))) {
+        return res.status(409).json({ success: false, message: 'No se pueden modificar movimientos de un cultivo completado ni trasladarlos a otro cultivo.' });
       }
       payloadUpdate.tipo = 'cultivo';
       payloadUpdate.loteId = cultivo.loteId;
@@ -327,8 +336,13 @@ exports.eliminarRegistro = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Registro no encontrado' });
     }
 
-    if (registro.categoria === 'Cierre económico de cosecha') {
-      return res.status(409).json({ success: false, message: 'El asiento del cierre económico no se puede eliminar.' });
+    if (['Cierre económico de cosecha', 'Aporte de cosecha', 'Seguimiento de cosecha'].includes(registro.categoria)) {
+      return res.status(409).json({ success: false, message: 'Los registros de seguimiento de cosecha son históricos y no se pueden eliminar.' });
+    }
+
+    if (registro.cultivoId) {
+      const cultivo = await Cultivo.findOne({ where: { id: registro.cultivoId, fincaId: registro.fincaId } });
+      if (cultivo?.estado === 'completado') return res.status(409).json({ success: false, message: 'No se pueden eliminar movimientos de un cultivo completado.' });
     }
 
     await registro.destroy();

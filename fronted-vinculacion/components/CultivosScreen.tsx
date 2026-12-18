@@ -27,11 +27,39 @@ import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
 import { FiPlus, FiEdit, FiTrash2, FiSearch, FiEye, FiCamera, FiUpload, FiX } from 'react-icons/fi';
 import { format } from 'date-fns';
 import { catalogoCultivos, normalizarNombreCultivo, type OpcionCultivo } from '@/data/catalogoCultivos';
-import { registroService } from '@/services/registro.service';
+import { inventarioService } from '@/services/inventario.service';
 
 const fechaLocalISO = () => {
   const ahora = new Date();
   return new Date(ahora.getTime() - ahora.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+};
+
+const etiquetaEstadoCultivo: Record<Cultivo['estado'], string> = {
+  siembra: 'Siembra',
+  crecimiento: 'Crecimiento',
+  floracion: 'Floración',
+  cosecha: 'Cosecha',
+  completado: 'Completado',
+};
+
+const estadosSiguientes = (cultivo: Cultivo): Cultivo['estado'][] => {
+  if (cultivo.estado === 'cosecha' && (cultivo.cosechas || []).some((cosecha) => cosecha.estado === 'en_curso')) return [];
+  if (cultivo.tipoCosecha === 'multiple') {
+    const mapa: Partial<Record<Cultivo['estado'], Cultivo['estado'][]>> = {
+      siembra: ['crecimiento'],
+      crecimiento: ['floracion'],
+      floracion: ['cosecha'],
+      cosecha: ['floracion', 'completado'],
+    };
+    return mapa[cultivo.estado] || [];
+  }
+  const mapa: Partial<Record<Cultivo['estado'], Cultivo['estado'][]>> = {
+    siembra: ['crecimiento'],
+    crecimiento: ['floracion'],
+    floracion: ['cosecha'],
+    cosecha: ['completado'],
+  };
+  return mapa[cultivo.estado] || [];
 };
 
 export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: number } = {}) {
@@ -93,8 +121,9 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
   const [busquedaPlanta, setBusquedaPlanta] = useState('');
   const [plantaOpcionesAbiertas, setPlantaOpcionesAbiertas] = useState(false);
   const [seleccionCatalogo, setSeleccionCatalogo] = useState<OpcionCultivo | null>(null);
-  const [productoDraft, setProductoDraft] = useState({ nombre: '', nuevoNombre: '', tipo: 'fertilizante' as 'semilla' | 'fertilizante' | 'insecticida' | 'fungicida' | 'herbicida' | 'otro', cantidad: '', unidad: '', costo: '', fecha: fechaLocalISO(), observaciones: '' });
-  const [productoCatalogo, setProductoCatalogo] = useState<string[]>(['Abono orgánico', 'Urea', 'NPK', 'Compost', 'Glifosato', 'Mancozeb', 'Imidacloprid']);
+  const [productoDraft, setProductoDraft] = useState({ nombre: '', nuevoNombre: '', cosechaId: '', tipo: 'fertilizante' as 'semilla' | 'fertilizante' | 'insecticida' | 'fungicida' | 'herbicida' | 'otro', cantidad: '', unidad: '', costo: '', fecha: fechaLocalISO(), observaciones: '' });
+  const [insumosInventario, setInsumosInventario] = useState<Array<{ id: number; nombre: string; categoria: string; unidad: string; existencia: number; valorEstimado: number }>>([]);
+  const productoInventarioSeleccionado = insumosInventario.find((item) => String(item.id) === productoDraft.nombre);
   const [pendingImages, setPendingImages] = useState<{ file: File; titulo: string; descripcion: string; etapa: CultivoImagen['etapa']; preview: string }[]>([]);
   const [albumCultivo, setAlbumCultivo] = useState<Cultivo | null>(null);
   const [albumImages, setAlbumImages] = useState<(CultivoImagen & { url?: string })[]>([]);
@@ -116,15 +145,12 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
   const [detalleCultivo, setDetalleCultivo] = useState<Cultivo | null>(null);
   const [detalleLoading, setDetalleLoading] = useState(false);
   const [cosechaActualizada, setCosechaActualizada] = useState<Record<number, { rendimiento: string; unidadRendimiento: string; observaciones: string }>>({});
-  const [ingresosCierre, setIngresosCierre] = useState<Record<number, string>>({});
   const [fechaInicioCosecha, setFechaInicioCosecha] = useState(fechaLocalISO());
   const [registrarCosechaAbierto, setRegistrarCosechaAbierto] = useState(false);
   const [cerrarCosechaId, setCerrarCosechaId] = useState<number | null>(null);
   const [cierreCosecha, setCierreCosecha] = useState({
     fechaCulminacion: fechaLocalISO(),
-    rendimiento: '',
     unidadRendimiento: 'kg',
-    observaciones: '',
   });
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraParaAlbum, setCameraParaAlbum] = useState(false);
@@ -308,6 +334,10 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
 
   const onSubmit = async (data: CultivoSchemaType) => {
     try {
+      if (editingCultivo?.estado === 'completado') {
+        setError('root.server', { type: 'server', message: 'El cultivo está completado y solo se permite consultar su información.' });
+        return;
+      }
       const nombreSeleccionado = seleccionCatalogo?.nombre || (tipoPlantaObservado === 'otro' ? String(data.nombre || '').trim() : '');
       const tipoCultivoElegido = (tipoPlantaObservado === 'otro' ? 'otro' : tipoPlantaObservado) as Cultivo['tipo'];
       if (!editingCultivo && !nombreSeleccionado) {
@@ -367,7 +397,6 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
       fetchCultivos();
       handleCloseModal();
     } catch (error) {
-      console.error('Error saving cultivo:', error);
       const responseData = (error as any)?.response?.data;
       const fieldMap: Record<string, string> = {
         nombre: 'nombre', tipo: 'tipo', tipoCosecha: 'tipoCosecha', loteId: 'loteId',
@@ -465,7 +494,16 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
     setRegistrarCosechaAbierto(false);
     setCerrarCosechaId(null);
     const cultivo = await cargarDetalleCultivo(cultivoId);
-    if (cultivo) await cargarPortadas([cultivo]);
+    if (cultivo) {
+      await cargarPortadas([cultivo]);
+      try {
+        const inventario = await inventarioService.getInventarios(fincaIdActual);
+        setInsumosInventario(inventario.data?.insumos || []);
+      } catch (error) {
+        console.error('No se pudo cargar el inventario de insumos:', error);
+        setInsumosInventario([]);
+      }
+    }
   };
 
 
@@ -482,6 +520,10 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
 
   const iniciarCosecha = async () => {
     if (!detalleCultivo) return;
+    if (detalleCultivo.estado !== 'cosecha') {
+      alert('Solo puedes registrar una cosecha cuando el cultivo está en estado Cosecha.');
+      return;
+    }
     try {
       await cultivoService.startHarvest(detalleCultivo.id, fechaInicioCosecha, fincaIdActual);
       setRegistrarCosechaAbierto(false);
@@ -495,28 +537,18 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
   const prepararCierreCosecha = (cosecha: Cosecha) => {
     setCierreCosecha({
       fechaCulminacion: fechaLocalISO(),
-      rendimiento: String(cosecha.rendimiento ?? ''),
       unidadRendimiento: cosecha.unidadRendimiento || 'kg',
-      observaciones: cosecha.observaciones || '',
     });
     setCerrarCosechaId(cosecha.id);
-  };
-
-  const prepararProducto = () => {
-    const nombre = productoDraft.nuevoNombre.trim();
-    const repetido = productoCatalogo.some((actual) => normalizarNombreCultivo(actual) === normalizarNombreCultivo(nombre));
-    if (!nombre || repetido) return;
-    setProductoCatalogo((actual) => [...actual, nombre]);
-    setProductoDraft((actual) => ({ ...actual, nombre, nuevoNombre: '' }));
   };
 
   const actualizarCampoSeguimiento = (cosechaId: number, campo: 'rendimiento' | 'unidadRendimiento' | 'observaciones', valor: string) => {
     setCosechaActualizada((actual) => {
       const cosecha = detalleCultivo?.cosechas?.find((item) => item.id === cosechaId);
       const previo = actual[cosechaId] || {
-        rendimiento: String(cosecha?.rendimiento ?? ''),
+        rendimiento: '',
         unidadRendimiento: cosecha?.unidadRendimiento || 'kg',
-        observaciones: cosecha?.observaciones || '',
+        observaciones: '',
       };
       return { ...actual, [cosechaId]: { ...previo, [campo]: valor } };
     });
@@ -525,15 +557,12 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
   const culminarCosecha = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!detalleCultivo || cerrarCosechaId === null) return;
-    if (!window.confirm('Al culminar, los resultados de esta cosecha quedarán cerrados y se usarán en el aviso de rentabilidad. ¿Continuar?')) return;
+    if (!window.confirm('Se marcará esta cosecha como culminada y quedarán registrados su rendimiento y los gastos asociados. ¿Continuar?')) return;
     try {
       const cosechaCierre = detalleCultivo.cosechas?.find((cosecha) => cosecha.id === cerrarCosechaId);
-      const seguimiento = cosechaActualizada[cerrarCosechaId];
       await cultivoService.requestHarvestClosure(cerrarCosechaId, {
         fechaCulminacion: cierreCosecha.fechaCulminacion,
-        rendimiento: Number(seguimiento?.rendimiento ?? cosechaCierre?.rendimiento ?? 0),
-        unidadRendimiento: seguimiento?.unidadRendimiento ?? cosechaCierre?.unidadRendimiento ?? cierreCosecha.unidadRendimiento,
-        observaciones: seguimiento?.observaciones ?? cosechaCierre?.observaciones ?? cierreCosecha.observaciones,
+        unidadRendimiento: cosechaCierre?.unidadRendimiento || cierreCosecha.unidadRendimiento,
       }, fincaIdActual);
       setCerrarCosechaId(null);
       await cargarDetalleCultivo(detalleCultivo.id);
@@ -632,6 +661,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
   };
 
   const handleEdit = (cultivo: Cultivo) => {
+    if (cultivo.estado === 'completado') return;
     pendingImages.forEach((image) => URL.revokeObjectURL(image.preview));
     setPendingImages([]);
     setEditingCultivo(cultivo);
@@ -731,10 +761,6 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
       setAlbumError('Escribe un título para la imagen.');
       return;
     }
-    if (!albumDescripcion.trim()) {
-      setAlbumError('Escribe una descripción para la imagen.');
-      return;
-    }
     if (!albumNuevaEtapa) {
       setAlbumError('Selecciona la etapa a la que pertenece la imagen.');
       return;
@@ -780,72 +806,60 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
 
   const registrarProductoCosecha = async () => {
     if (!detalleCultivo) return;
-    if (!productoDraft.nombre.trim() || productoDraft.costo === '' || productoDraft.cantidad === '') {
-      alert('Completa el nombre, cantidad y costo del producto.');
+    if (detalleCultivo.estado === 'completado') {
+      alert('El cultivo está completado y solo se permite consultar su información.');
       return;
     }
-    const nuevo = {
-      nombre: productoDraft.nombre.trim(),
-      tipo: productoDraft.tipo,
-      cantidad: Number(productoDraft.cantidad),
-      unidad: productoDraft.unidad.trim() || 'unidad',
-      costo: Number(productoDraft.costo),
-      fecha: productoDraft.fecha,
-      observaciones: productoDraft.observaciones.trim(),
-    };
+    const producto = insumosInventario.find((item) => String(item.id) === productoDraft.nombre);
+    if (!producto || productoDraft.cantidad === '') {
+      alert('Selecciona un producto del inventario e indica la cantidad utilizada.');
+      return;
+    }
+    const cosechaId = productoDraft.cosechaId ? Number(productoDraft.cosechaId) : undefined;
+    if (cosechaId && detalleCultivo.estado !== 'cosecha') {
+      alert('Solo puedes asociar un gasto a una cosecha cuando el cultivo está en estado Cosecha.');
+      return;
+    }
     try {
-      await registroService.create({
-        tipo: 'cultivo',
-        categoria: `${nuevo.tipo}: ${nuevo.nombre}`,
-        descripcion: `Uso de ${nuevo.nombre} en el cultivo ${detalleCultivo.nombre}.`,
-        fecha: nuevo.fecha,
-        cantidad: nuevo.cantidad,
-        unidad: ['kg', 'toneladas', 'litros', 'unidades', 'metros', 'hectareas'].includes(nuevo.unidad) ? nuevo.unidad as any : 'otro',
-        costo: nuevo.costo,
-        ingresos: 0,
-        observaciones: nuevo.observaciones,
+      const resultado = await inventarioService.consumirEnCultivo({
         cultivoId: detalleCultivo.id,
-        loteId: detalleCultivo.loteId,
+        cosechaId,
+        productoInventarioId: producto.id,
+        cantidad: Number(productoDraft.cantidad),
+        unidad: producto.unidad,
+        fecha: productoDraft.fecha,
+        observaciones: productoDraft.observaciones.trim(),
       }, fincaIdActual);
-      setProductoDraft({ nombre: '', nuevoNombre: '', tipo: 'fertilizante', cantidad: '', unidad: '', costo: '', fecha: fechaLocalISO(), observaciones: '' });
-      setProductoCatalogo((catalogo) => catalogo.some((nombre) => normalizarNombreCultivo(nombre) === normalizarNombreCultivo(nuevo.nombre)) ? catalogo : [...catalogo, nuevo.nombre]);
+      setProductoDraft({ nombre: '', nuevoNombre: '', cosechaId: '', tipo: 'fertilizante', cantidad: '', unidad: '', costo: '', fecha: fechaLocalISO(), observaciones: '' });
+      const inventario = await inventarioService.getInventarios(fincaIdActual);
+      setInsumosInventario(inventario.data?.insumos || []);
       await cargarDetalleCultivo(detalleCultivo.id);
+      alert(`Consumo registrado. Costo asignado al lote: $${Number(resultado.data.costo).toFixed(2)}. Existencia restante: ${resultado.data.existenciaRestante} ${producto.unidad}.`);
     } catch (error: any) {
       alert(error.response?.data?.message || 'No se pudo registrar el costo del producto en el cultivo.');
     }
   };
 
-  const guardarSeguimientoCosecha = async (cosecha: Cosecha) => {
+  const guardarSeguimientoCosecha = async (cosecha: Cosecha, notificar = true) => {
     if (!detalleCultivo) return;
+    if (detalleCultivo.estado !== 'cosecha' || cosecha.estado !== 'en_curso') return false;
+    const seguimiento = cosechaActualizada[cosecha.id];
+    const cantidadTexto = seguimiento?.rendimiento?.trim() || '';
+    const observaciones = seguimiento?.observaciones?.trim() || '';
+    if (!cantidadTexto && !observaciones) return true;
     try {
-      await cultivoService.updateHarvest(cosecha.id, {
-        rendimiento: Number(cosechaActualizada[cosecha.id]?.rendimiento ?? cosecha.rendimiento ?? 0),
-        unidadRendimiento: cosechaActualizada[cosecha.id]?.unidadRendimiento ?? cosecha.unidadRendimiento ?? 'kg',
-        observaciones: cosechaActualizada[cosecha.id]?.observaciones ?? cosecha.observaciones ?? '',
+      const resultado = await cultivoService.updateHarvest(cosecha.id, {
+        rendimiento: cantidadTexto ? Number(cantidadTexto) : 0,
+        unidadRendimiento: seguimiento?.unidadRendimiento ?? cosecha.unidadRendimiento ?? 'kg',
+        observaciones,
       }, fincaIdActual);
       await cargarDetalleCultivo(detalleCultivo.id);
       setCosechaActualizada((actual) => { const { [cosecha.id]: _, ...resto } = actual; return resto; });
+      if (notificar) alert(resultado.message || 'Seguimiento registrado y sumado al total de la cosecha.');
       return true;
     } catch (error: any) {
       alert(error.response?.data?.message || 'No se pudo guardar el seguimiento.');
       return false;
-    }
-  };
-
-  const confirmarCierreEconomico = async (event: FormEvent<HTMLFormElement>, cosecha: Cosecha) => {
-    event.preventDefault();
-    if (!detalleCultivo) return;
-    const ingresos = Number(ingresosCierre[cosecha.id] ?? '');
-    if (!Number.isFinite(ingresos) || ingresos < 0) return;
-    if (!window.confirm('Se registrarán los ingresos una sola vez y el cierre quedará confirmado para el historial de rentabilidad. ¿Continuar?')) return;
-    try {
-      await cultivoService.confirmHarvestClosure(cosecha.id, ingresos, fincaIdActual);
-      setIngresosCierre((actual) => { const { [cosecha.id]: _, ...resto } = actual; return resto; });
-      await cargarDetalleCultivo(detalleCultivo.id);
-      fetchCultivos();
-      await actualizarHistorialVisible(detalleCultivo.nombre);
-    } catch (error: any) {
-      alert(error.response?.data?.message || 'No se pudo confirmar el cierre económico.');
     }
   };
 
@@ -878,8 +892,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
               <Button type="button" variant="secondary" onClick={volverALista}>← Volver a cultivos</Button>
               {detalleCultivo && <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="secondary" onClick={() => void openAlbum(detalleCultivo)}><FiEye /><span className="ml-2">Álbum</span></Button>
-                <Button type="button" variant="secondary" aria-label="Agregar imagen al álbum" title="Agregar imagen" onClick={async () => { await openAlbum(detalleCultivo); setAlbumAgregarAbierto(true); }}><FiPlus /></Button>
-                <Button type="button" variant="secondary" onClick={() => handleEdit(detalleCultivo)}><FiEdit /><span className="ml-2">Editar</span></Button>
+                {detalleCultivo.estado !== 'completado' && <Button type="button" variant="secondary" onClick={() => handleEdit(detalleCultivo)}><FiEdit /><span className="ml-2">Editar</span></Button>}
                 <Button type="button" variant="danger" onClick={() => void handleDelete(detalleCultivo.id)}><FiTrash2 /><span className="ml-2">Eliminar</span></Button>
               </div>}
             </div>
@@ -890,33 +903,32 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
                 <div className="space-y-6">
                   <section className="grid grid-cols-1 gap-3 rounded-lg bg-gray-50 p-4 text-sm sm:grid-cols-2">
                     <p><strong>Lote:</strong> {detalleCultivo.lote?.nombre || 'Sin lote'}</p>
-                    <p><strong>Tipo:</strong> {detalleCultivo.tipo}</p>
+                    <p><strong>Tipo:</strong> {detalleCultivo.tipo.charAt(0).toLocaleUpperCase('es') + detalleCultivo.tipo.slice(1)}</p>
                     <p><strong>Siembra:</strong> {format(new Date(`${detalleCultivo.fechaSiembra}T00:00:00`), 'dd/MM/yyyy')}</p>
                     <p><strong>Modalidad:</strong> {detalleCultivo.tipoCosecha === 'multiple' ? 'Cosechas múltiples' : 'Cosecha única'}</p>
-                    <p><strong>Estado del cultivo:</strong> {detalleCultivo.estado}</p>
+                    <p><strong>Estado del cultivo:</strong> {detalleCultivo.estado.charAt(0).toLocaleUpperCase('es') + detalleCultivo.estado.slice(1)}</p>
                     <p><strong>Plantas actuales:</strong> {detalleCultivo.cantidadPlantas ?? 'Cantidad pendiente de registrar'}</p>
-                    <p><strong>Área:</strong> {detalleCultivo.area} {detalleCultivo.unidad}</p>
+                    <p><strong>Área:</strong> {Number(detalleCultivo.area).toLocaleString('es-EC', { maximumFractionDigits: 2 })} {detalleCultivo.unidad.charAt(0).toLocaleUpperCase('es') + detalleCultivo.unidad.slice(1)}</p>
                   </section>
                   {portadasCultivo[detalleCultivo.id] && <img src={portadasCultivo[detalleCultivo.id]} alt={`Portada de ${detalleCultivo.nombre}`} className="max-h-96 w-full rounded-xl object-cover" />}
                   <section className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div><h3 className="text-lg font-semibold text-gray-900">Cosechas</h3><p className="text-sm text-gray-500">Solo las culminadas se incluyen en el aviso de rentabilidad.</p></div>
-                      {(detalleCultivo.tipoCosecha === 'multiple' || !(detalleCultivo.cosechas || []).length) && !(detalleCultivo.cosechas || []).some((cosecha) => ['en_curso', 'pendiente_cierre'].includes(cosecha.estado)) && !registrarCosechaAbierto && <Button type="button" size="sm" onClick={() => { setFechaInicioCosecha(fechaLocalISO()); setRegistrarCosechaAbierto(true); }}>Registrar cosecha</Button>}
+                      <div><h3 className="text-lg font-semibold text-gray-900">Cosechas</h3><p className="text-sm text-gray-500">Registra el rendimiento y los gastos de cada cosecha.</p></div>
+                      {detalleCultivo.estado === 'cosecha' && (detalleCultivo.tipoCosecha === 'multiple' || !(detalleCultivo.cosechas || []).length) && !(detalleCultivo.cosechas || []).some((cosecha) => cosecha.estado === 'en_curso') && !registrarCosechaAbierto && <Button type="button" size="sm" onClick={() => { setFechaInicioCosecha(fechaLocalISO()); setRegistrarCosechaAbierto(true); }}>Registrar cosecha</Button>}
                     </div>
                     {registrarCosechaAbierto && <form className="flex flex-col gap-3 rounded-lg border border-green-200 bg-green-50 p-4 sm:flex-row sm:items-end" onSubmit={(event) => { event.preventDefault(); void iniciarCosecha(); }}><Input label="Fecha de inicio" type="date" value={fechaInicioCosecha} onChange={(event) => setFechaInicioCosecha(event.target.value)} required /><div className="flex gap-2"><Button type="submit" size="sm">Iniciar cosecha</Button><Button type="button" size="sm" variant="secondary" onClick={() => setRegistrarCosechaAbierto(false)}>Cancelar</Button></div></form>}
                     {(detalleCultivo.cosechas || []).length === 0 ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-gray-500">Aún no hay cosechas registradas.</p> : <div className="space-y-3">{(detalleCultivo.cosechas || []).map((cosecha) => {
-                      const rentable = Number(cosecha.gananciaNeta || 0) > 0;
+                      const seguimientos = cosecha.registros || [];
                       return <article key={cosecha.id} className="rounded-lg border border-gray-200 p-4">
-                        <div className="flex flex-wrap items-start justify-between gap-3"><div><h4 className="font-semibold">Cosecha iniciada el {format(new Date(`${cosecha.fechaInicio}T00:00:00`), 'dd/MM/yyyy')}</h4><p className="text-sm text-gray-500">Estado: {cosecha.estado === 'culminada' ? 'Culminada' : cosecha.estado === 'pendiente_cierre' ? 'Pendiente del dueño' : 'En curso'}{cosecha.fechaCulminacion && ` · Cosecha realizada el ${format(new Date(`${cosecha.fechaCulminacion}T00:00:00`), 'dd/MM/yyyy')}`}</p></div>{cosecha.estado === 'culminada' ? <span className={`rounded-full px-3 py-1 text-xs font-semibold ${rentable ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>{rentable ? 'Rentable' : 'No rentable'}</span> : cosecha.estado === 'en_curso' ? <Button type="button" size="sm" variant="secondary" onClick={() => void guardarSeguimientoCosecha(cosecha).then((guardado) => { if (guardado) prepararCierreCosecha(cosecha); })}>Terminar cosecha</Button> : null}</div>
-                        {cosecha.estado === 'en_curso' && <div className="mt-4 space-y-4 border-t pt-4"><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Input label="Total cosechado" type="number" min="0" step="0.01" value={cosechaActualizada[cosecha.id]?.rendimiento ?? cosecha.rendimiento ?? ''} onChange={(event) => actualizarCampoSeguimiento(cosecha.id, 'rendimiento', event.target.value)} /><Select label="Unidad de rendimiento" value={cosechaActualizada[cosecha.id]?.unidadRendimiento ?? cosecha.unidadRendimiento ?? 'kg'} onChange={(event) => actualizarCampoSeguimiento(cosecha.id, 'unidadRendimiento', event.target.value)} options={[{ value: 'kg', label: 'kg' }, { value: 'quintales', label: 'Quintales' }, { value: 'toneladas', label: 'Toneladas' }, { value: 'sacos', label: 'Sacos' }, { value: 'cajas', label: 'Cajas' }, { value: 'unidades', label: 'Unidades' }]} /><div className="sm:col-span-2"><TextArea label="Observaciones" rows={2} value={cosechaActualizada[cosecha.id]?.observaciones ?? cosecha.observaciones ?? ''} onChange={(event) => actualizarCampoSeguimiento(cosecha.id, 'observaciones', event.target.value)} /></div></div><div className="flex justify-end"><Button type="button" size="sm" variant="secondary" onClick={() => void guardarSeguimientoCosecha(cosecha)}>Guardar seguimiento</Button></div>{cerrarCosechaId === cosecha.id && <form className="rounded border border-amber-200 bg-amber-50 p-4" onSubmit={culminarCosecha}><h5 className="font-semibold">Enviar cosecha al dueño</h5><Input label="Fecha de culminación" type="date" value={cierreCosecha.fechaCulminacion} min={cosecha.fechaInicio} onChange={(event) => setCierreCosecha((actual) => ({ ...actual, fechaCulminacion: event.target.value }))} required /><div className="mt-3 flex justify-end gap-2"><Button type="button" size="sm" variant="secondary" onClick={() => setCerrarCosechaId(null)}>Cancelar</Button><Button type="submit" size="sm">Solicitar cierre económico</Button></div></form>}</div>}
-                        {cosecha.estado === 'pendiente_cierre' && (user.tipo === 'administrador' ? <form className="mt-4 space-y-3 rounded border border-amber-200 bg-amber-50 p-4" onSubmit={(event) => void confirmarCierreEconomico(event, cosecha)}><h5 className="font-semibold">Confirmar cierre económico</h5><p className="text-sm text-gray-700">El rendimiento registrado fue {cosecha.rendimiento} {cosecha.unidadRendimiento || ''}. Ingresos acumulados anteriores: ${Number(cosecha.ingresosAcumulados || 0).toFixed(2)}.</p><Input label="Ingresos de esta cosecha ($)" type="number" min="0" step="0.01" value={ingresosCierre[cosecha.id] ?? ''} onChange={(event) => setIngresosCierre((actual) => ({ ...actual, [cosecha.id]: event.target.value }))} required /><div className="flex justify-end"><Button type="submit" size="sm">Registrar ingresos y confirmar</Button></div></form> : <p className="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">La cosecha está pendiente de que el dueño registre los ingresos y confirme el cierre.</p>)}
-                        {cosecha.estado === 'culminada' && <dl className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-4"><div><dt className="text-gray-500">Rendimiento de esta cosecha</dt><dd className="font-semibold">{cosecha.rendimiento} {cosecha.unidadRendimiento}</dd></div><div><dt className="text-gray-500">Ingresos acumulados</dt><dd className="font-semibold">${Number(cosecha.ingresosAcumulados ?? cosecha.ingresos ?? 0).toFixed(2)}</dd></div><div><dt className="text-gray-500">Costos acumulados</dt><dd className="font-semibold">${Number(cosecha.costosAcumulados ?? cosecha.costos ?? 0).toFixed(2)}</dd></div><div><dt className="text-gray-500">Ganancia neta acumulada</dt><dd className="font-semibold">${Number(cosecha.gananciaNetaAcumulada ?? cosecha.gananciaNeta ?? 0).toFixed(2)}</dd></div></dl>}
+                        <div className="flex flex-wrap items-start justify-between gap-3"><div><h4 className="font-semibold">Cosecha iniciada el {format(new Date(`${cosecha.fechaInicio}T00:00:00`), 'dd/MM/yyyy')}</h4><p className="text-sm text-gray-500">Estado: {cosecha.estado === 'culminada' ? 'Culminada' : 'En curso'}{cosecha.fechaCulminacion && ` · Cosecha realizada el ${format(new Date(`${cosecha.fechaCulminacion}T00:00:00`), 'dd/MM/yyyy')}`}</p><p className="text-sm font-medium text-gray-700">Total acumulado: {Number(cosecha.rendimiento || 0)} {cosecha.unidadRendimiento || 'kg'}</p></div>{cosecha.estado === 'en_curso' ? <Button type="button" size="sm" variant="secondary" onClick={() => void guardarSeguimientoCosecha(cosecha, false).then((guardado) => { if (guardado) prepararCierreCosecha(cosecha); })}>Terminar cosecha</Button> : null}</div>
+                        {seguimientos.length > 0 && <div className="mt-3 rounded bg-gray-50 p-3"><h5 className="mb-2 text-sm font-semibold">Seguimientos registrados</h5><ul className="space-y-2">{[...seguimientos].sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime() || a.id - b.id).map((registro) => <li key={registro.id} className="text-sm"><span className="font-medium">{registro.categoria === 'Aporte de cosecha' ? `+${Number(registro.cantidad || 0)}` : `Total anterior: ${Number(registro.cantidad || 0)}`} {registro.unidad === 'otro' ? (cosecha.unidadRendimiento || '') : registro.unidad || cosecha.unidadRendimiento || ''}</span>{' · '}{format(new Date(registro.fecha), 'dd/MM/yyyy')}{registro.observaciones && <p className="text-gray-600">{registro.observaciones}</p>}</li>)}</ul></div>}
+                        {cosecha.estado === 'en_curso' && <div className="mt-4 space-y-4 border-t pt-4"><p className="text-sm text-gray-600">Cada seguimiento suma una nueva cantidad al total acumulado.</p><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Input label="Cantidad cosechada en este seguimiento" type="number" min="0" step="0.01" value={cosechaActualizada[cosecha.id]?.rendimiento ?? ''} onChange={(event) => actualizarCampoSeguimiento(cosecha.id, 'rendimiento', event.target.value)} /><Select label="Unidad de rendimiento" value={cosechaActualizada[cosecha.id]?.unidadRendimiento ?? cosecha.unidadRendimiento ?? 'kg'} onChange={(event) => actualizarCampoSeguimiento(cosecha.id, 'unidadRendimiento', event.target.value)} options={[{ value: 'kg', label: 'kg' }, { value: 'quintales', label: 'Quintales' }, { value: 'toneladas', label: 'Toneladas' }, { value: 'sacos', label: 'Sacos' }, { value: 'cajas', label: 'Cajas' }, { value: 'unidades', label: 'Unidades' }]} /><div className="sm:col-span-2"><TextArea label="Observaciones de este seguimiento" rows={2} value={cosechaActualizada[cosecha.id]?.observaciones ?? ''} onChange={(event) => actualizarCampoSeguimiento(cosecha.id, 'observaciones', event.target.value)} /></div></div><div className="flex justify-end"><Button type="button" size="sm" variant="secondary" onClick={() => void guardarSeguimientoCosecha(cosecha)}>Registrar seguimiento</Button></div>{cerrarCosechaId === cosecha.id && <form className="rounded border border-amber-200 bg-amber-50 p-4" onSubmit={culminarCosecha}><h5 className="font-semibold">Finalizar cosecha</h5><Input label="Fecha de culminación" type="date" value={cierreCosecha.fechaCulminacion} min={cosecha.fechaInicio} onChange={(event) => setCierreCosecha((actual) => ({ ...actual, fechaCulminacion: event.target.value }))} required /><div className="mt-3 flex justify-end gap-2"><Button type="button" size="sm" variant="secondary" onClick={() => setCerrarCosechaId(null)}>Cancelar</Button><Button type="submit" size="sm">Marcar culminada</Button></div></form>}</div>}
                       </article>;
                     })}</div>}
                   </section>
-                  <section className="space-y-3"><div><h3 className="text-lg font-semibold">Productos y gastos del cultivo</h3><p className="text-sm text-gray-500">Los costos se registran en contabilidad inmediatamente y pertenecen al cultivo, no a una cosecha particular.</p></div>
-                    {user.tipo === 'administrador' && ((detalleCultivo.registros || []).length === 0 ? <p className="text-sm text-gray-500">Este cultivo todavía no tiene registros contables asociados.</p> : <div className="max-h-64 space-y-2 overflow-y-auto">{(detalleCultivo.registros || []).map((registro: any) => <article key={registro.id} className="rounded border p-3 text-sm"><div className="flex justify-between"><strong>{registro.categoria}</strong><span>{format(new Date(registro.fecha), 'dd/MM/yyyy')}</span></div><p>{registro.descripcion}</p><p className="text-xs">Costo ${Number(registro.costo || 0).toFixed(2)} · Ingresos ${Number(registro.ingresos || 0).toFixed(2)}</p></article>)}</div>)}
-                    <div className="rounded-lg border bg-gray-50 p-4"><h4 className="mb-3 font-semibold">Registrar producto o gasto</h4><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Select label="Producto" value={productoDraft.nombre} onChange={(event) => setProductoDraft((actual) => ({ ...actual, nombre: event.target.value === '__nuevo__' ? '' : event.target.value }))} options={[{ value: '', label: 'Selecciona un producto' }, ...productoCatalogo.map((nombre) => ({ value: nombre, label: nombre })), { value: '__nuevo__', label: 'Agregar producto nuevo…' }]} /><Select label="Tipo de producto" value={productoDraft.tipo} onChange={(event) => setProductoDraft((actual) => ({ ...actual, tipo: event.target.value as typeof actual.tipo }))} options={[{ value: 'semilla', label: 'Semilla' }, { value: 'fertilizante', label: 'Fertilizante / abono' }, { value: 'insecticida', label: 'Insecticida' }, { value: 'fungicida', label: 'Fungicida' }, { value: 'herbicida', label: 'Herbicida' }, { value: 'otro', label: 'Otro' }]} /><Input label="Cantidad" type="number" min="0" step="0.01" value={productoDraft.cantidad} onChange={(event) => setProductoDraft((actual) => ({ ...actual, cantidad: event.target.value }))} /><Input label="Unidad" value={productoDraft.unidad} onChange={(event) => setProductoDraft((actual) => ({ ...actual, unidad: event.target.value }))} placeholder="kg, litros, sacos…" /><Input label="Costo ($)" type="number" min="0" step="0.01" value={productoDraft.costo} onChange={(event) => setProductoDraft((actual) => ({ ...actual, costo: event.target.value }))} /><Input label="Fecha" type="date" value={productoDraft.fecha} onChange={(event) => setProductoDraft((actual) => ({ ...actual, fecha: event.target.value }))} /><div className="sm:col-span-2"><TextArea label="Observaciones" rows={2} value={productoDraft.observaciones} onChange={(event) => setProductoDraft((actual) => ({ ...actual, observaciones: event.target.value }))} /></div></div><div className="mt-3 flex flex-wrap justify-end gap-2">{!productoDraft.nombre && <><Input label="Nombre de producto nuevo" value={productoDraft.nuevoNombre} onChange={(event) => setProductoDraft((actual) => ({ ...actual, nuevoNombre: event.target.value }))} /><Button type="button" size="sm" variant="secondary" onClick={prepararProducto}>Agregar al catálogo</Button></>}<Button type="button" size="sm" onClick={() => void registrarProductoCosecha()}>Registrar gasto</Button></div></div>
+                  {detalleCultivo.estado !== 'completado' && <div className="rounded-lg border bg-gray-50 p-4"><h4 className="mb-1 font-semibold">Registrar uso de inventario</h4><p className="mb-3 text-xs text-gray-600">El costo se calcula con el promedio ponderado actual y se descuenta de las existencias de la finca.</p><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Select label="Producto disponible" value={productoDraft.nombre} onChange={(event) => setProductoDraft((actual) => ({ ...actual, nombre: event.target.value, cantidad: '' }))} options={[{ value: '', label: insumosInventario.length ? 'Selecciona un producto del inventario' : 'No hay insumos disponibles' }, ...insumosInventario.filter((item) => item.existencia > 0).map((item) => ({ value: item.id, label: `${item.nombre} · ${item.existencia} ${item.unidad}` }))]} disabled={!insumosInventario.length} required /><Input label="Cantidad utilizada" type="number" min="0.001" step="0.001" max={productoInventarioSeleccionado?.existencia} value={productoDraft.cantidad} onChange={(event) => setProductoDraft((actual) => ({ ...actual, cantidad: event.target.value }))} required /><Input label="Unidad" value={productoInventarioSeleccionado?.unidad || ''} readOnly /><Input label="Costo estimado ($)" value={productoInventarioSeleccionado && productoDraft.cantidad ? (Number(productoDraft.cantidad) * productoInventarioSeleccionado.valorEstimado / productoInventarioSeleccionado.existencia).toFixed(2) : ''} readOnly /><Input label="Fecha" type="date" value={productoDraft.fecha} onChange={(event) => setProductoDraft((actual) => ({ ...actual, fecha: event.target.value }))} required />{detalleCultivo.estado === 'cosecha' && (detalleCultivo.cosechas || []).some((cosecha) => cosecha.estado === 'en_curso') && <Select label="Asociar a cosecha (opcional)" value={productoDraft.cosechaId} onChange={(event) => setProductoDraft((actual) => ({ ...actual, cosechaId: event.target.value }))} options={[{ value: '', label: 'Registrar como gasto general del cultivo' }, ...(detalleCultivo.cosechas || []).filter((cosecha) => cosecha.estado === 'en_curso').map((cosecha) => ({ value: cosecha.id, label: `Iniciada el ${format(new Date(`${cosecha.fechaInicio}T00:00:00`), 'dd/MM/yyyy')}` }))]} />}<div className="sm:col-span-2"><TextArea label="Observaciones" rows={2} value={productoDraft.observaciones} onChange={(event) => setProductoDraft((actual) => ({ ...actual, observaciones: event.target.value }))} /></div></div><div className="mt-3 flex justify-end"><Button type="button" size="sm" disabled={!productoDraft.nombre || !productoDraft.cantidad || !productoInventarioSeleccionado} onClick={() => void registrarProductoCosecha()}>Registrar consumo</Button></div></div>}
+                  <section className="space-y-3"><div><h3 className="text-lg font-semibold">Productos y gastos del cultivo</h3><p className="text-sm text-gray-500">Movimientos registrados durante el ciclo del cultivo.</p></div>
+                    {user.tipo === 'administrador' && ((detalleCultivo.registros || []).length === 0 ? <p className="text-sm text-gray-500">Este cultivo todavía no tiene movimientos registrados.</p> : <div className="max-h-96 space-y-2 overflow-y-auto">{[...(detalleCultivo.registros || [])].sort((a: any, b: any) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime() || a.id - b.id).map((registro: any) => <article key={registro.id} className="rounded border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{registro.categoria}</strong><span>{format(new Date(registro.fecha), 'dd/MM/yyyy')}</span></div><p>{registro.descripcion}</p>{registro.cantidad != null && <p className="text-xs">Cantidad: {registro.cantidad} {registro.unidad || ''}</p>}{Number(registro.costo || 0) > 0 && <p className="text-xs">Gasto: ${Number(registro.costo).toFixed(2)}</p>}{registro.observaciones && <p className="mt-1 text-xs text-gray-600">{registro.observaciones}</p>}</article>)}</div>)}
                   </section>
                 </div>
               )}
@@ -967,7 +979,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
                     <span className={`absolute left-3 top-3 rounded-full px-3 py-1 text-xs font-semibold ${
                       cultivo.estado === 'completado' ? 'bg-green-100 text-green-800' : cultivo.estado === 'cosecha' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'
                     }`}>
-                      {cultivo.estado.charAt(0).toUpperCase() + cultivo.estado.slice(1)}
+                      {cultivo.estado.charAt(0).toLocaleUpperCase('es') + cultivo.estado.slice(1)}
                     </span>
                   </div>
                   <div className="space-y-1 p-4">
@@ -1059,10 +1071,19 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Input label="Fecha estimada de cosecha" type="date" error={errors.fechaCosechaEstimada?.message} {...register('fechaCosechaEstimada')} />
-              <Select label="Estado" error={errors.estado?.message} options={[
-                { value: 'siembra', label: 'Siembra' }, { value: 'crecimiento', label: 'Crecimiento' },
-                { value: 'floracion', label: 'Floración' }, { value: 'cosecha', label: 'Cosecha' }, { value: 'completado', label: 'Completado' },
-              ]} {...register('estado')} required />
+              {editingCultivo ? <Select label="Estado" error={errors.estado?.message} options={
+                (Object.keys(etiquetaEstadoCultivo) as Cultivo['estado'][]).map((estado) => ({
+                  value: estado,
+                  label: etiquetaEstadoCultivo[estado],
+                  disabled: estado !== editingCultivo.estado && !estadosSiguientes(editingCultivo).includes(estado),
+                }))
+              } {...register('estado')} required /> : <Select label="Estado inicial" error={errors.estado?.message} options={
+                (Object.keys(etiquetaEstadoCultivo) as Cultivo['estado'][]).map((estado) => ({
+                  value: estado,
+                  label: etiquetaEstadoCultivo[estado],
+                  disabled: estado === 'completado',
+                }))
+              } {...register('estado')} required />}
               <div>
                 <Input
                   label={editingCultivo ? 'Plantas actuales' : 'Plantas sembradas'}
@@ -1084,10 +1105,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
 
             {!editingCultivo && String(nombreObservado || '').trim().length >= 3 && (
               <section className={`space-y-2 rounded-lg border p-4 ${
-                !historialCosechas || historialCosechas.total === 0 ? 'border-amber-200 bg-amber-50'
-                  : historialCosechas.rentables > historialCosechas.noRentables ? 'border-green-200 bg-green-50'
-                    : historialCosechas.rentables < historialCosechas.noRentables ? 'border-red-200 bg-red-50'
-                      : 'border-amber-200 bg-amber-50'
+                'border-amber-200 bg-amber-50'
               }`}>
                 <h3 className="font-semibold text-gray-900">Historial de cosechas de {String(nombreObservado).trim()}</h3>
                 {historialLoading ? <p className="text-sm text-amber-800">Consultando cosechas culminadas de esta planta...</p> : historialCosechas ? <>
@@ -1095,8 +1113,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
                   {historialCosechas.total > 0 && <>
                     <button type="button" className="text-sm font-semibold text-green-800 underline" onClick={() => setHistorialDetalleAbierto((abierto) => !abierto)}>{historialDetalleAbierto ? 'Ocultar detalles' : 'Ver detalles de las cosechas'}</button>
                     {historialDetalleAbierto && <ul className="space-y-2 pt-1">{historialCosechas.cosechas.map((cosecha) => <li key={cosecha.id} className="flex flex-col gap-1 rounded bg-white/80 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-                      <div><strong>{cosecha.rentable ? 'Rentable' : 'No rentable'}</strong>{' · '}{cosecha.cultivo.lote?.nombre || 'Lote sin nombre'}{' · '}{cosecha.fechaCulminacion ? format(new Date(`${cosecha.fechaCulminacion}T00:00:00`), 'dd/MM/yyyy') : 'Sin fecha'}{' · '}Rendimiento: {cosecha.rendimiento ?? '—'} {cosecha.unidadRendimiento || ''}{' · '}Ingresos: ${Number(cosecha.ingresos || 0).toFixed(2)}{' · '}Costos: ${Number(cosecha.costos || 0).toFixed(2)}{' · '}Ganancia neta: ${Number(cosecha.gananciaNeta || 0).toFixed(2)}
-                        {(cosecha.productos || []).length > 0 && <ul className="mt-1 list-disc pl-5 text-gray-600">{cosecha.productos!.map((producto, indice) => <li key={`${producto.nombre}-${indice}`}>{producto.nombre} ({producto.tipo}), {producto.cantidad} {producto.unidad}, ${Number(producto.costo).toFixed(2)}</li>)}</ul>}
+                      <div><strong>{cosecha.cultivo.nombre}</strong>{' · '}{cosecha.cultivo.lote?.nombre || 'Lote sin nombre'}{' · '}{cosecha.fechaCulminacion ? format(new Date(`${cosecha.fechaCulminacion}T00:00:00`), 'dd/MM/yyyy') : 'Sin fecha'}{' · '}Rendimiento: {cosecha.rendimiento ?? '—'} {cosecha.unidadRendimiento || ''}{' · '}Gastos: ${Number(cosecha.costos || 0).toFixed(2)}
                       </div>
                       <button type="button" className="self-start font-semibold text-green-800 underline sm:self-auto" onClick={() => router.push(`/cultivos/${cosecha.cultivo.id}`)}>Abrir cultivo</button>
                     </li>)}</ul>}
@@ -1121,7 +1138,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
           {albumLoading ? <div className="py-10 text-center text-gray-500">Cargando álbum…</div> : <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-2">{etapasAlbum.map((etapa) => <Button key={etapa.id} type="button" size="sm" variant={albumEtapa === etapa.id ? 'primary' : 'secondary'} onClick={() => setAlbumEtapa(etapa.id)}>{etapa.label}</Button>)}</div>
-              <Button type="button" size="sm" variant="secondary" onClick={() => setAlbumAgregarAbierto((abierto) => !abierto)}><FiPlus className="mr-2" />Agregar imagen</Button>
+              {albumCultivo?.estado !== 'completado' && <Button type="button" size="sm" variant="secondary" onClick={() => setAlbumAgregarAbierto((abierto) => !abierto)}><FiPlus className="mr-2" />Agregar imagen</Button>}
             </div>
             {albumAgregarAbierto && <section className="space-y-3 rounded-lg border border-green-200 bg-green-50 p-4">
               <div className="flex flex-wrap gap-2">
@@ -1136,9 +1153,9 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
                 </div>
                 <div className="space-y-3">
                   <Input label="Título" value={albumTitulo} maxLength={150} onChange={(event) => setAlbumTitulo(event.target.value)} required />
-                  <TextArea label="Descripción" value={albumDescripcion} maxLength={2000} onChange={(event) => setAlbumDescripcion(event.target.value)} rows={3} required />
+                  <TextArea label="Descripción (opcional)" value={albumDescripcion} maxLength={2000} onChange={(event) => setAlbumDescripcion(event.target.value)} rows={3} />
                   {albumError && <p role="alert" className="text-sm text-red-700">{albumError}</p>}
-                  <div className="flex justify-end"><Button type="button" loading={albumGuardando} disabled={!albumArchivo || !albumTitulo.trim() || !albumDescripcion.trim() || !albumNuevaEtapa} onClick={() => void crearImagenAlbum()}>Crear</Button></div>
+                  <div className="flex justify-end"><Button type="button" loading={albumGuardando} disabled={!albumArchivo || !albumTitulo.trim() || !albumNuevaEtapa} onClick={() => void crearImagenAlbum()}>Crear</Button></div>
                 </div>
               </div>
             </section>}
@@ -1148,7 +1165,7 @@ export function CultivosScreen({ cultivoIdOverride }: { cultivoIdOverride?: numb
                 <div className="space-y-2 p-3"><div className="flex items-start justify-between gap-2"><h4 className="font-semibold">{image.titulo}</h4>{albumCultivo && imagenesPortada[albumCultivo.id] === String(image.id) && <span className="rounded-full bg-green-100 px-2 py-1 text-xs text-green-800">Portada</span>}</div>
                   {image.descripcion && <p className="text-sm text-gray-600">{image.descripcion}</p>}
                   <p className="text-xs text-gray-500">{format(new Date(image.fechaRegistro), 'dd/MM/yyyy')}</p>
-                  {albumCultivo && <Button type="button" size="sm" variant="secondary" onClick={() => void seleccionarPortada(albumCultivo, image)}>Usar como portada</Button>}
+                  {albumCultivo && albumCultivo.estado !== 'completado' && <Button type="button" size="sm" variant="secondary" onClick={() => void seleccionarPortada(albumCultivo, image)}>Usar como portada</Button>}
                 </div>
               </article>)}</div>
               {!albumImages.some((image) => image.etapa === albumEtapa) && <p className="py-6 text-center text-sm text-gray-500">No hay imágenes en esta etapa.</p>}

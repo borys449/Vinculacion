@@ -106,22 +106,19 @@ exports.obtenerCultivo = async (req, res) => {
     ];
 
     if (Cosecha) {
-      includes.push(
-        req.usuario?.tipo === 'administrador'
-          ? {
-              model: Cosecha,
-              as: 'cosechas',
-              required: false,
-              include: [{
-                model: Registro,
-                as: 'registros',
-                required: false,
-                attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'ingresos', 'observaciones', 'cosechaId'],
-              }],
-              order: [['fechaInicio', 'DESC']],
-            }
-          : { model: Cosecha, as: 'cosechas', required: false, order: [['fechaInicio', 'DESC']] }
-      );
+      includes.push({
+        model: Cosecha,
+        as: 'cosechas',
+        required: false,
+        include: [{
+          model: Registro,
+          as: 'registros',
+          required: false,
+          where: { categoria: { [Op.in]: ['Aporte de cosecha', 'Seguimiento de cosecha'] } },
+          attributes: ['id', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'observaciones', 'cosechaId'],
+        }],
+        order: [['fechaInicio', 'DESC']],
+      });
     }
 
     if (req.usuario?.tipo === 'administrador' && Registro) {
@@ -129,7 +126,7 @@ exports.obtenerCultivo = async (req, res) => {
         model: Registro,
         as: 'registros',
         required: false,
-        attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'ingresos', 'observaciones', 'cosechaId'],
+        attributes: ['id', 'tipo', 'categoria', 'descripcion', 'fecha', 'cantidad', 'unidad', 'costo', 'observaciones', 'cosechaId'],
         order: [['fecha', 'DESC']],
       });
     }
@@ -235,6 +232,10 @@ exports.crearCultivo = async (req, res) => {
     if (!['unica', 'multiple'].includes(datosCultivo.tipoCosecha || 'unica')) {
       return res.status(400).json({ success: false, message: 'Tipo de cosecha inválido' });
     }
+    const estadoInicial = String(datosCultivo.estado || 'siembra');
+    if (!['siembra', 'crecimiento', 'floracion', 'cosecha'].includes(estadoInicial)) {
+      return res.status(400).json({ success: false, message: 'El estado inicial debe ser Siembra, Crecimiento, Floración o Cosecha.' });
+    }
 
     datosCultivo.ubicacion = datosCultivo.ubicacion || lote.nombre;
 
@@ -266,6 +267,7 @@ exports.crearCultivo = async (req, res) => {
 
     const cultivo = await Cultivo.create({
       ...datosCultivo,
+      estado: estadoInicial,
       nombreNormalizado: normalizarNombreCultivo(datosCultivo.nombre),
       tipoCosecha: datosCultivo.tipoCosecha || 'unica',
       fincaId: fincaFinal,
@@ -276,7 +278,7 @@ exports.crearCultivo = async (req, res) => {
     await Registro.create({
       tipo: 'cultivo',
       categoria: 'Creación de Cultivo',
-      descripcion: `Se creó el cultivo de ${cultivo.nombre} (${cultivo.tipo}) en el lote ${lote.nombre}`,
+      descripcion: `Se creó el cultivo de ${cultivo.nombre} (${cultivo.tipo}) en el lote ${lote.nombre}, en estado ${cultivo.estado}.`,
       fecha: new Date(),
       cultivoId: cultivo.id,
       fincaId: fincaFinal,
@@ -309,6 +311,10 @@ exports.actualizarCultivo = async (req, res) => {
         success: false,
         message: 'Cultivo no encontrado',
       });
+    }
+
+    if (cultivo.estado === 'completado') {
+      return res.status(409).json({ success: false, message: 'El cultivo está completado y solo se permite consultar su información.' });
     }
 
     const camposPermitidos = [
@@ -348,6 +354,21 @@ exports.actualizarCultivo = async (req, res) => {
       !['siembra', 'crecimiento', 'floracion', 'cosecha', 'completado'].includes(cambiosSolicitados.estado)
     ) {
       return res.status(400).json({ success: false, message: 'Estado del cultivo inválido.' });
+    }
+
+    if (cambiosSolicitados.estado && cambiosSolicitados.estado !== cultivo.estado) {
+      const transiciones = cultivo.tipoCosecha === 'multiple'
+        ? { siembra: ['crecimiento'], crecimiento: ['floracion'], floracion: ['cosecha'], cosecha: ['floracion', 'completado'] }
+        : { siembra: ['crecimiento'], crecimiento: ['floracion'], floracion: ['cosecha'], cosecha: ['completado'] };
+      if (!(transiciones[cultivo.estado] || []).includes(cambiosSolicitados.estado)) {
+        return res.status(409).json({ success: false, message: `No se puede cambiar el cultivo de “${cultivo.estado}” a “${cambiosSolicitados.estado}”.` });
+      }
+      const cosechaAbierta = cultivo.estado === 'cosecha'
+        ? await Cosecha.findOne({ where: { cultivoId: cultivo.id, fincaId: cultivo.fincaId, estado: 'en_curso' } })
+        : null;
+      if (cosechaAbierta) {
+        return res.status(409).json({ success: false, message: 'Finaliza la cosecha en curso antes de cambiar la etapa del cultivo.' });
+      }
     }
 
     if (
@@ -435,12 +456,16 @@ exports.actualizarCultivo = async (req, res) => {
     }
 
     const cambiosCultivo = [];
+    const estadosCambiados = [];
     camposPermitidos.forEach((campo) => {
       if (cambiosSolicitados[campo] !== undefined) {
         const valorAntiguo = cultivo[campo] !== null && cultivo[campo] !== undefined ? String(cultivo[campo]) : '';
         const valorNuevo = cambiosSolicitados[campo] === null ? '' : String(cambiosSolicitados[campo]);
 
         if (valorAntiguo !== valorNuevo) {
+          if (campo === 'estado') {
+            estadosCambiados.push({ anterior: valorAntiguo, nuevo: valorNuevo });
+          }
           if (campo === 'loteId' && loteObjetivo?.nombre) {
             cambiosCultivo.push(`lote: '${loteObjetivo.nombre}'`);
           } else {
@@ -453,15 +478,13 @@ exports.actualizarCultivo = async (req, res) => {
     await cultivo.update(cambiosSolicitados);
     await cultivo.reload();
 
-    const detalleCultivo =
-      cambiosCultivo.length > 0
-        ? `Actualizó: ${cambiosCultivo.join(', ')}`
-        : 'No se detectaron cambios en los campos editables';
-
-    await Registro.create({
+    const estadoCambiado = estadosCambiados[0];
+    if (cambiosCultivo.length > 0) await Registro.create({
       tipo: 'cultivo',
-      categoria: 'Actualización',
-      descripcion: `Cultivo ${cultivo.nombre}: ${detalleCultivo}`,
+      categoria: estadoCambiado?.nuevo === 'completado' ? 'Cultivo completado' : estadoCambiado ? 'Cambio de etapa' : 'Actualización',
+      descripcion: estadoCambiado
+        ? `Cultivo ${cultivo.nombre}: etapa ${estadoCambiado.anterior || 'sin estado'} → ${estadoCambiado.nuevo}. Cambios: ${cambiosCultivo.join(', ')}.`
+        : `Cultivo ${cultivo.nombre}: Actualizó ${cambiosCultivo.join(', ')}.`,
       fecha: new Date(),
       cultivoId: cultivo.id,
       fincaId: cultivo.fincaId,

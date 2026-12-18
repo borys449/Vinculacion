@@ -26,15 +26,13 @@ const {
   registrarCosecha,
   actualizarCosecha,
   solicitarCierreCosecha,
-  confirmarCierreCosecha,
 } = require('../controllers/cosechaController');
 
 router.use(protect);
 router.use(autorizarArea('cultivos'));
 
 router.get('/historial-cosechas', obtenerHistorialCosechas);
-router.put('/cosechas/:cosechaId/solicitar-cierre', solicitarCierreCosecha);
-router.put('/cosechas/:cosechaId/confirmar-cierre', confirmarCierreCosecha);
+router.put('/cosechas/:cosechaId/culminar', solicitarCierreCosecha);
 router.put('/cosechas/:cosechaId', actualizarCosecha);
 router.get('/imagenes/:imagenId/archivo', obtenerArchivoImagen);
 router.get('/:id/imagenes', obtenerImagenesCultivo);

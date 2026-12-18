@@ -18,6 +18,7 @@ export interface Cultivo {
   estado: 'siembra' | 'crecimiento' | 'floracion' | 'cosecha' | 'completado';
   rendimiento?: number | null;
   unidadRendimiento?: string | null;
+  costos?: number | null;
   observaciones?: string | null;
   responsableId: number;
   responsable?: any;
@@ -33,41 +34,30 @@ export interface Cultivo {
 
 export interface Cosecha {
   id: number;
-  estado: 'en_curso' | 'pendiente_cierre' | 'culminada';
+  estado: 'en_curso' | 'culminada';
   fechaInicio: string;
   fechaCulminacion?: string | null;
   rendimiento?: number | null;
   unidadRendimiento?: string | null;
-  ingresos?: number | null;
   costos?: number | null;
-  gananciaNeta?: number | null;
-  costosAcumulados?: number | null;
-  ingresosAcumulados?: number | null;
-  gananciaNetaAcumulada?: number | null;
-  fechaCierreEconomico?: string | null;
   observaciones?: string | null;
-  productos?: ProductoCosecha[];
   cultivoId: number;
-  registros?: any[];
-}
-
-export interface ProductoCosecha {
-  nombre: string;
-  tipo: 'semilla' | 'fertilizante' | 'insecticida' | 'fungicida' | 'herbicida' | 'otro';
-  cantidad: number;
-  unidad: string;
-  costo: number;
-  fecha: string;
-  observaciones?: string;
+  registros?: {
+    id: number;
+    categoria: string;
+    descripcion: string;
+    fecha: string;
+    cantidad: number | null;
+    unidad: string | null;
+    observaciones?: string | null;
+  }[];
 }
 
 export interface HistorialCosechas {
   nombre: string;
   total: number;
-  rentables: number;
-  noRentables: number;
   mensaje: string;
-  cosechas: (Cosecha & { rentable: boolean; cultivo: Cultivo })[];
+  cosechas: (Cosecha & { cultivo: Cultivo })[];
 }
 
 export interface CultivoImagen {
@@ -191,10 +181,8 @@ export const cultivoService = {
     const { params, headers } = construirConfigFinca(fincaId);
     const response = await api.post(`/cultivos/${cultivoId}/imagenes`, formData, {
       params,
-      headers: {
-        ...headers,
-        'Content-Type': 'multipart/form-data',
-      },
+      // Deja que Axios/navegador agregue el boundary multipart requerido por Multer.
+      headers: { ...headers, 'Content-Type': undefined },
     });
     return response.data;
   },
@@ -227,49 +215,13 @@ export const cultivoService = {
     cosechaId: number,
     data: {
       fechaCulminacion: string;
-      rendimiento: number;
       unidadRendimiento: string;
       observaciones?: string;
     },
     fincaId?: number | string | null
   ) => {
     const { params, headers } = construirConfigFinca(fincaId);
-    const response = await api.put(`/cultivos/cosechas/${cosechaId}/solicitar-cierre`, data, {
-      params,
-      headers,
-    });
-    return response.data;
-  },
-
-  confirmHarvestClosure: async (
-    cosechaId: number,
-    ingresos: number,
-    fincaId?: number | string | null
-  ) => {
-    const { params, headers } = construirConfigFinca(fincaId);
-    const response = await api.put(
-      `/cultivos/cosechas/${cosechaId}/confirmar-cierre`,
-      { ingresos },
-      { params, headers }
-    );
-    return response.data;
-  },
-
-  closeHarvest: async (
-    cosechaId: number,
-    data: {
-      fechaCulminacion: string;
-      rendimiento: number;
-      unidadRendimiento: string;
-      ingresos: number;
-      costos: number;
-      observaciones?: string;
-      productos?: ProductoCosecha[];
-    },
-    fincaId?: number | string | null
-  ) => {
-    const { params, headers } = construirConfigFinca(fincaId);
-    const response = await api.put(`/cultivos/cosechas/${cosechaId}/cerrar`, data, {
+    const response = await api.put(`/cultivos/cosechas/${cosechaId}/culminar`, data, {
       params,
       headers,
     });
@@ -278,21 +230,12 @@ export const cultivoService = {
 
   updateHarvest: async (
     cosechaId: number,
-    data: {
-      rendimiento?: number;
-      unidadRendimiento?: string;
-      ingresos?: number;
-      costos?: number;
-      observaciones?: string;
-      productos?: ProductoCosecha[];
-    },
+    data: { rendimiento?: number; unidadRendimiento?: string; observaciones?: string },
     fincaId?: number | string | null
   ) => {
     const { params, headers } = construirConfigFinca(fincaId);
-    const response = await api.put(`/cultivos/cosechas/${cosechaId}`, data, {
-      params,
-      headers,
-    });
+    const response = await api.put(`/cultivos/cosechas/${cosechaId}`, data, { params, headers });
     return response.data;
   },
+
 };
