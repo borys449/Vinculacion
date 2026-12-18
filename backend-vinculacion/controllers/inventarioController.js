@@ -5,29 +5,16 @@ const {
   CicloProductivo, AsignacionFinanciera, Producto, Cosecha,
 } = require('../models');
 
-const fail = (message, status = 400) => Object.assign(new Error(message), { status });
-const fincaIdDe = (req) => {
-  const solicitada = Number(req.query?.fincaId || req.body?.fincaId || req.headers?.['x-finca-id']);
-  const fincaId = req.usuario?.tipo === 'administrador' && solicitada > 0 ? solicitada : req.usuario?.fincaId;
-  if (!fincaId) throw fail('El usuario no tiene una finca asignada.', 403);
-  return fincaId;
-};
-const num = (v) => Number(v);
-const redondear = (v, n = 2) => Number(num(v).toFixed(n));
+const {
+  fail,
+  num,
+  redondear,
+  resolverFincaIdConAcceso,
+  calcularSaldosInsumos,
+} = require('../utils/inventarioUtils');
 
 async function saldosInsumos(fincaId) {
-  const [productos, detalles] = await Promise.all([
-    ProductoInventario.findAll({ where: { fincaId, activo: true }, order: [['nombre', 'ASC']] }),
-    DetalleInventario.findAll({ include: [{ model: MovimientoInventario, as: 'movimiento', where: { fincaId, tipo: { [Op.in]: ['compra', 'consumo'] } }, attributes: ['tipo'] }] }),
-  ]);
-  return productos.map((p) => {
-    let cantidad = 0; let valor = 0;
-    for (const d of detalles) if (Number(d.productoInventarioId) === p.id) {
-      const signo = d.movimiento?.tipo === 'consumo' ? -1 : 1;
-      cantidad += signo * num(d.cantidad); valor += signo * num(d.importeLinea);
-    }
-    return { ...p.toJSON(), existencia: redondear(Math.max(0, cantidad), 3), valorEstimado: redondear(Math.max(0, valor)) };
-  });
+  return calcularSaldosInsumos(fincaId);
 }
 
 async function fuentesProduccion(fincaId) {
@@ -55,7 +42,7 @@ async function animalesDisponibles(fincaId) {
 
 exports.obtenerInventarios = async (req, res) => {
   try {
-    const fincaId = fincaIdDe(req);
+    const fincaId = await resolverFincaIdConAcceso(req);
     const [insumos, produccion, animales] = await Promise.all([saldosInsumos(fincaId), fuentesProduccion(fincaId), animalesDisponibles(fincaId)]);
     const ganadoDisponible = animales.map((a) => ({ id: `ganado-${a.id}`, fuente: 'ganado', ganadoId: a.id, nombre: a.identificacion, categoria: a.proposito || a.tipo, cantidadDisponible: Math.max(1, Number(a.get('cantidad') || 1)), unidad: 'animal', lote: a.lote?.nombre || null, origen: `${a.tipo}${a.raza ? ` · ${a.raza}` : ''}` }));
     res.json({ success: true, data: { insumos, produccion: [...produccion, ...ganadoDisponible] } });
@@ -64,7 +51,7 @@ exports.obtenerInventarios = async (req, res) => {
 
 exports.consumirInsumoEnCultivo = async (req, res) => {
   try {
-    const fincaId = fincaIdDe(req);
+    const fincaId = await resolverFincaIdConAcceso(req);
     const cultivoId = Number(req.body.cultivoId);
     const cosechaId = req.body.cosechaId ? Number(req.body.cosechaId) : null;
     const productoId = Number(req.body.productoInventarioId);
@@ -138,14 +125,15 @@ exports.consumirInsumoEnCultivo = async (req, res) => {
 
 exports.obtenerMovimientosInventario = async (req, res) => {
   try {
-    const movimientos = await MovimientoInventario.findAll({ where: { fincaId: fincaIdDe(req) }, include: [{ model: DetalleInventario, as: 'detalles' }, { model: Usuario, as: 'registradoPor', attributes: ['id', 'nombre'], required: false }], order: [['fecha', 'DESC'], ['id', 'DESC']], limit: 300 });
+    const fincaId = await resolverFincaIdConAcceso(req);
+    const movimientos = await MovimientoInventario.findAll({ where: { fincaId }, include: [{ model: DetalleInventario, as: 'detalles' }, { model: Usuario, as: 'registradoPor', attributes: ['id', 'nombre'], required: false }], order: [['fecha', 'DESC'], ['id', 'DESC']], limit: 300 });
     res.json({ success: true, data: movimientos });
   } catch (e) { res.status(e.status || 400).json({ success: false, message: e.message }); }
 };
 
 exports.crearMovimientoInventario = async (req, res) => {
   try {
-    const fincaId = fincaIdDe(req);
+    const fincaId = await resolverFincaIdConAcceso(req);
     const { tipo, fecha, contraparte, comprobante, descripcion, detalles } = req.body;
     if (!['compra', 'venta'].includes(tipo) || !fecha || !Array.isArray(detalles) || !detalles.length || detalles.length > 50) throw fail('Indica compra o venta, fecha y al menos una línea (máximo 50).');
     const movimiento = await sequelize.transaction(async (transaction) => {

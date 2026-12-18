@@ -16,9 +16,18 @@ const {
   eliminarAnimal,
   obtenerFotoAnimal,
 } = require('../controllers/ganadoController');
+const {
+  obtenerConsumosLote,
+  registrarConsumoLote,
+} = require('../controllers/consumoLoteController');
 
 router.use(protect);
 router.use(autorizarArea('ganaderia'));
+
+router
+  .route('/consumos-lote')
+  .get(obtenerConsumosLote)
+  .post(registrarConsumoLote);
 
 router
   .route('/')

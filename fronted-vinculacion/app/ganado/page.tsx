@@ -20,7 +20,12 @@ import {
   Ganado,
   GanadoFormData,
   CrearGanadoFormData,
+  ConsumoLote,
+  ProductoInventarioSaldo,
+  ResumenConsumoPorLote,
 } from '@/services/ganado.service';
+import ConsumoLoteModal from '@/components/ganado/ConsumoLoteModal';
+import GastosConsumoLoteSection from '@/components/ganado/GastosConsumoLoteSection';
 import { fincaService, Lote } from '@/services/finca.service';
 import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
 import {
@@ -64,6 +69,7 @@ import {
   FiSearch,
   FiFilter,
   FiAlertTriangle,
+  FiDollarSign,
 } from 'react-icons/fi';
 import { GiCow } from 'react-icons/gi';
 import toast from 'react-hot-toast';
@@ -157,6 +163,14 @@ function GanadoContent() {
   const [ganado, setGanado] = useState<Ganado[]>([]);
   const [lotesGanaderos, setLotesGanaderos] = useState<Lote[]>([]);
   const [loading, setLoading] = useState(true);
+  const [consumosLote, setConsumosLote] = useState<ConsumoLote[]>([]);
+  const [productosInventario, setProductosInventario] = useState<ProductoInventarioSaldo[]>([]);
+  const [resumenPorLote, setResumenPorLote] = useState<ResumenConsumoPorLote[]>([]);
+  const [loadingConsumos, setLoadingConsumos] = useState(true);
+  const [consumoModalOpen, setConsumoModalOpen] = useState(false);
+  const [consumoGanadoTarget, setConsumoGanadoTarget] = useState<Ganado | null>(null);
+  const [consumoInitialLoteId, setConsumoInitialLoteId] = useState<number | null>(null);
+  const [selectedLoteConsumoId, setSelectedLoteConsumoId] = useState<string>('todos');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAnimal, setEditingAnimal] = useState<Ganado | null>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
@@ -388,6 +402,29 @@ function GanadoContent() {
     }
   }, [fincaIdActual]);
 
+  const fetchConsumosLote = useCallback(async () => {
+    try {
+      setLoadingConsumos(true);
+      const response = await ganadoService.getConsumosLote({ fincaId: fincaIdActual });
+      if (response.success && response.data) {
+        setConsumosLote(response.data.consumos || []);
+        setProductosInventario(response.data.productosInventario || []);
+        setResumenPorLote(response.data.resumen?.porLote || []);
+      } else {
+        setConsumosLote([]);
+        setProductosInventario([]);
+        setResumenPorLote([]);
+      }
+    } catch (error) {
+      console.error('Error fetching consumos lote:', error);
+      setConsumosLote([]);
+      setProductosInventario([]);
+      setResumenPorLote([]);
+    } finally {
+      setLoadingConsumos(false);
+    }
+  }, [fincaIdActual]);
+
   useEffect(() => {
     if (!authLoading && user && (user.tipo === 'administrador' || user.area === 'ganaderia')) {
       setLotesGanaderos([]);
@@ -404,8 +441,9 @@ function GanadoContent() {
         .catch(() => setLotesGanaderos([]));
       // eslint-disable-next-line react-hooks/set-state-in-effect
       void fetchGanado();
+      void fetchConsumosLote();
     }
-  }, [authLoading, user, fincaIdActual, fetchGanado]);
+  }, [authLoading, user, fincaIdActual, fetchGanado, fetchConsumosLote]);
 
   const filteredGanado = ganado.filter((animal) => {
     const search = searchTerm.toLowerCase();
@@ -554,6 +592,19 @@ function GanadoContent() {
     setModalOpen(true);
   };
 
+  const handleOpenConsumoParaGanado = (animal: Ganado) => {
+    const loteId = animal.loteId ?? animal.lote?.id ?? null;
+    setConsumoGanadoTarget(animal);
+    setConsumoInitialLoteId(loteId);
+    setConsumoModalOpen(true);
+  };
+
+  const handleOpenConsumoParaLote = (loteId?: number | null) => {
+    setConsumoGanadoTarget(null);
+    setConsumoInitialLoteId(loteId ?? null);
+    setConsumoModalOpen(true);
+  };
+
   const handleCloseModal = () => {
     setModalOpen(false);
     setEditingAnimal(null);
@@ -693,6 +744,15 @@ function GanadoContent() {
       render: (_value: unknown, row: Ganado) => (
         <div className="flex items-center space-x-2">
           <button
+            onClick={() => handleOpenConsumoParaGanado(row)}
+            className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2.5 py-2 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-200 dark:bg-emerald-900/60 dark:text-emerald-200 dark:hover:bg-emerald-900"
+            title="Gastos y consumo del lote"
+            aria-label={`Gastos y consumo del lote ${row.lote?.nombre || row.identificacion}`}
+          >
+            <FiDollarSign className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Gastos</span>
+          </button>
+          <button
             onClick={() => handleEdit(row)}
             className="rounded-md bg-blue-50 p-2 text-blue-700 transition-colors hover:bg-blue-100"
             title="Editar lote"
@@ -720,6 +780,12 @@ function GanadoContent() {
       </div>
     );
   }
+
+  const effectiveSelectedLoteConsumoId =
+    selectedLoteConsumoId === 'todos' ||
+    lotesGanaderos.some((l) => String(l.id) === selectedLoteConsumoId)
+      ? selectedLoteConsumoId
+      : 'todos';
 
   return (
     <ProtectedRoute>
@@ -823,6 +889,29 @@ function GanadoContent() {
               </div>
             )}
           </Card>
+
+          <GastosConsumoLoteSection
+            lotesGanaderos={lotesGanaderos}
+            selectedLoteId={effectiveSelectedLoteConsumoId}
+            onSelectLoteId={setSelectedLoteConsumoId}
+            consumos={consumosLote}
+            productosInventario={productosInventario}
+            porLote={resumenPorLote}
+            loading={loadingConsumos}
+            onOpenRegistroModal={handleOpenConsumoParaLote}
+          />
+
+          <ConsumoLoteModal
+            isOpen={consumoModalOpen}
+            onClose={() => setConsumoModalOpen(false)}
+            fincaId={fincaIdActual}
+            lotesGanaderos={lotesGanaderos}
+            ganadoTarget={consumoGanadoTarget}
+            initialLoteId={consumoInitialLoteId}
+            productosInventario={productosInventario}
+            consumos={consumosLote}
+            onSuccess={fetchConsumosLote}
+          />
 
           <Modal
             isOpen={modalOpen}
