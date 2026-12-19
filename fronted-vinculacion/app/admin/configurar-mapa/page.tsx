@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -36,7 +36,7 @@ const obtenerAreaLoteM2 = (lote: any): number => {
   return 0;
 };
 
-export default function ConfigurarMapaPage() {
+function ConfigurarMapaContent() {
   const searchParams = useSearchParams();
   const paramFincaId = searchParams.get('fincaId');
 
@@ -698,5 +698,19 @@ export default function ConfigurarMapaPage() {
         </div>
       </DashboardLayout>
     </ProtectedRoute>
+  );
+}
+
+export default function ConfigurarMapaPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center min-h-screen bg-gray-50">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>
+        </div>
+      }
+    >
+      <ConfigurarMapaContent />
+    </Suspense>
   );
 }

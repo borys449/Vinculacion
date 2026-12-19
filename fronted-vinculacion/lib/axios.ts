@@ -6,6 +6,8 @@ const getApiBaseUrl = () => {
   }
 
   const hostname = typeof window === 'undefined' ? 'localhost' : window.location.hostname;
+  // El backend local y Aspire exponen la API en el puerto 8080.
+  // Los entornos orquestados pueden sobrescribirlo mediante NEXT_PUBLIC_API_URL.
   return `http://${hostname}:8080/api`;
 };
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { Suspense, useEffect, useState, useMemo, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { isAxiosError } from 'axios';
@@ -113,7 +113,7 @@ function getCantidadAnimalLabel(tipo: Ganado['tipo'], cantidad: number): string 
   return `${cantidad} ${cantidad === 1 ? singular : plural}`;
 }
 
-export default function GanadoPage() {
+function GanadoContent() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1363,5 +1363,19 @@ export default function GanadoPage() {
         </div>
       </DashboardLayout>
     </ProtectedRoute>
+  );
+}
+
+export default function GanadoPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center min-h-screen bg-gray-50">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>
+        </div>
+      }
+    >
+      <GanadoContent />
+    </Suspense>
   );
 }

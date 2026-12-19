@@ -859,7 +859,7 @@ export function obtenerDetalleLote(lote: any): {
 
   // 2. Si tiene ganado asociado
   if (lote?.ganado && Array.isArray(lote.ganado) && lote.ganado.length > 0) {
-    const tipos = [...new Set(lote.ganado.map((g: any) => g.tipo || 'bovino'))];
+    const tipos = [...new Set<string>(lote.ganado.map((g: any) => String(g.tipo || 'bovino')))];
     return {
       rubro: tipos.map((t: string) => t.toUpperCase()).join(', '),
       icono: '🐄',
