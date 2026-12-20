@@ -19,6 +19,16 @@ module.exports = {
       for (const [campo, definicion] of Object.entries(nuevosCampos)) {
         if (!cosechaColumns[campo]) await queryInterface.addColumn('cosechas_cultivo', campo, definicion, { transaction });
       }
+      const registroColumns = await queryInterface.describeTable('registros', { transaction });
+      if (!registroColumns.cosechaId) {
+        await queryInterface.addColumn('registros', 'cosechaId', {
+          type: Sequelize.INTEGER,
+          allowNull: true,
+          references: { model: 'cosechas_cultivo', key: 'id' },
+          onDelete: 'SET NULL',
+          onUpdate: 'CASCADE',
+        }, { transaction });
+      }
 
       const [cosechas] = await queryInterface.sequelize.query(`
         SELECT cc.*, c.nombre AS "cultivoNombre", c."loteId" AS "cultivoLoteId"
