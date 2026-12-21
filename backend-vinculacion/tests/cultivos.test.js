@@ -90,6 +90,7 @@ describe('Cultivos area calculation and unit conversion', () => {
 			fincaId: 1,
 			geometria: lotePolygon,
 		});
+		jest.spyOn(Cultivo, 'findOne').mockResolvedValue(null);
 		jest.spyOn(Cultivo, 'create').mockImplementation((data) => Promise.resolve({ id: 20, ...data }));
 		jest.spyOn(Registro, 'create').mockResolvedValue({});
 

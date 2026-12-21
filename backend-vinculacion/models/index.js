@@ -4,6 +4,8 @@ const Ganado = require('./Ganado');
 const Registro = require('./Registro');
 const Finca = require('./Finca');
 const Lote = require('./Lote');
+const CultivoImagen = require('./CultivoImagen');
+const Cosecha = require('./Cosecha');
 const FincaUsuario = require('./FincaUsuario');
 const Producto = require('./Producto');
 const CicloProductivo = require('./CicloProductivo');
@@ -55,6 +57,18 @@ Lote.belongsTo(Usuario, { foreignKey: 'creadoPorId', as: 'creadoPor' });
 // Relaciones Lote - Cultivo (amarrado obligatorio)
 Lote.hasMany(Cultivo, { foreignKey: 'loteId', as: 'cultivos' });
 Cultivo.belongsTo(Lote, { foreignKey: 'loteId', as: 'lote' });
+Cultivo.hasMany(CultivoImagen, { foreignKey: 'cultivoId', as: 'imagenes' });
+CultivoImagen.belongsTo(Cultivo, { foreignKey: 'cultivoId', as: 'cultivo' });
+Cultivo.hasMany(Cosecha, { foreignKey: 'cultivoId', as: 'cosechas' });
+Cosecha.belongsTo(Cultivo, { foreignKey: 'cultivoId', as: 'cultivo' });
+Usuario.hasMany(Cosecha, { foreignKey: 'registradoPorId', as: 'cosechasRegistradas' });
+Cosecha.belongsTo(Usuario, { foreignKey: 'registradoPorId', as: 'registradoPor' });
+Finca.hasMany(Cosecha, { foreignKey: 'fincaId', as: 'cosechas' });
+Cosecha.belongsTo(Finca, { foreignKey: 'fincaId', as: 'finca' });
+Finca.hasMany(CultivoImagen, { foreignKey: 'fincaId', as: 'imagenesCultivo' });
+CultivoImagen.belongsTo(Finca, { foreignKey: 'fincaId', as: 'finca' });
+Usuario.hasMany(CultivoImagen, { foreignKey: 'subidoPorId', as: 'imagenesCultivoSubidas' });
+CultivoImagen.belongsTo(Usuario, { foreignKey: 'subidoPorId', as: 'subidoPor' });
 
 // Relaciones Lote - Ganado (amarrado obligatorio)
 Lote.hasMany(Ganado, { foreignKey: 'loteId', as: 'ganado' });
@@ -83,6 +97,8 @@ Registro.belongsTo(Usuario, { foreignKey: 'registradoPorId', as: 'registradoPor'
 // Cultivo -> Registros
 Cultivo.hasMany(Registro, { foreignKey: 'cultivoId', as: 'registros' });
 Registro.belongsTo(Cultivo, { foreignKey: 'cultivoId', as: 'cultivo' });
+Registro.belongsTo(Cosecha, { foreignKey: 'cosechaId', as: 'cosecha' });
+Cosecha.hasMany(Registro, { foreignKey: 'cosechaId', as: 'registros' });
 
 // Ganado -> Registros
 Ganado.hasMany(Registro, { foreignKey: 'ganadoId', as: 'registros' });
@@ -150,6 +166,8 @@ Ganado.hasMany(DetalleInventario, { foreignKey: 'ganadoId', as: 'ventasInventari
 DetalleInventario.belongsTo(Ganado, { foreignKey: 'ganadoId', as: 'animalVendido' });
 Cultivo.hasMany(DetalleInventario, { foreignKey: 'cultivoDestinoId', as: 'consumosInventario' });
 DetalleInventario.belongsTo(Cultivo, { foreignKey: 'cultivoDestinoId', as: 'cultivoDestino' });
+Cosecha.hasMany(DetalleInventario, { foreignKey: 'cosechaDestinoId', as: 'consumosInventario' });
+DetalleInventario.belongsTo(Cosecha, { foreignKey: 'cosechaDestinoId', as: 'cosechaDestino' });
 Ganado.hasMany(DetalleInventario, { foreignKey: 'ganadoDestinoId', as: 'consumosInventario' });
 DetalleInventario.belongsTo(Ganado, { foreignKey: 'ganadoDestinoId', as: 'animalDestino' });
 
@@ -175,6 +193,8 @@ module.exports = {
   Registro,
   Finca,
   Lote,
+  CultivoImagen,
+  Cosecha,
   FincaUsuario,
   Producto,
   CicloProductivo,

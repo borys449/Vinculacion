@@ -27,12 +27,14 @@ export interface Registro {
   ingresos?: number;
   observaciones?: string;
   cultivoId?: number;
+  cosechaId?: number;
   ganadoId?: number;
   loteId?: number;
   fincaId?: number;
   registradoPorId: number;
   registradoPor?: any;
   cultivo?: any;
+  cosecha?: any;
   ganado?: any;
   lote?: {
     id: number;

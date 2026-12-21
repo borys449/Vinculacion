@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { Suspense, useEffect, useState, useMemo, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useForm } from 'react-hook-form';
@@ -17,14 +17,14 @@ import {
   registroService,
   Registro,
 } from '@/services/registro.service';
-import { cultivoService } from '@/services/cultivo.service';
+import { cultivoService, type Cosecha } from '@/services/cultivo.service';
 import { ganadoService } from '@/services/ganado.service';
 import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
 import { registroContableSchema, RegistroContableSchemaType } from '@/schemas/registroContableSchema';
 import { FiPlus, FiEdit, FiTrash2, FiDollarSign, FiFilter, FiClock } from 'react-icons/fi';
 import { format } from 'date-fns';
 
-export default function RegistrosPage() {
+function RegistrosContent() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -83,6 +83,7 @@ export default function RegistrosPage() {
   const [bitacora, setBitacora] = useState<any[]>([]);
   const [vistaActiva, setVistaActiva] = useState<'contables' | 'bitacora'>('contables');
   const [cultivos, setCultivos] = useState<any[]>([]);
+  const [cosechasActivas, setCosechasActivas] = useState<Cosecha[]>([]);
   const [ganado, setGanado] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -125,19 +126,41 @@ export default function RegistrosPage() {
       ingresos: 0,
       observaciones: '',
       cultivoId: 0,
+      cosechaId: undefined,
       ganadoId: 0,
     },
   });
 
   const watchTipo = watch('tipo');
+  const watchCultivoId = watch('cultivoId');
 
   useEffect(() => {
     if (!editingRegistro) {
       setValue('categoria', '');
       setValue('cultivoId', 0);
+      setValue('cosechaId', undefined);
       setValue('ganadoId', 0);
     }
   }, [watchTipo, setValue, editingRegistro]);
+
+  useEffect(() => {
+    if (watchTipo !== 'cultivo' || !watchCultivoId || Number(watchCultivoId) <= 0) {
+      setCosechasActivas([]);
+      setValue('cosechaId', undefined);
+      return;
+    }
+    if (!editingRegistro) setValue('cosechaId', undefined);
+    let cancelado = false;
+    cultivoService.getHarvests(Number(watchCultivoId), fincaIdActual)
+      .then((response) => {
+        if (!cancelado) setCosechasActivas(response.data.filter((cosecha) => cosecha.estado === 'en_curso'));
+      })
+      .catch((error) => {
+        console.error('No se pudieron cargar las cosechas activas:', error);
+        if (!cancelado) setCosechasActivas([]);
+      });
+    return () => { cancelado = true; };
+  }, [watchTipo, watchCultivoId, fincaIdActual, setValue, editingRegistro]);
 
   const fetchData = useCallback(
     async (
@@ -239,6 +262,7 @@ export default function RegistrosPage() {
 
       if (data.tipo === 'cultivo' && data.cultivoId) {
         cleanData.cultivoId = data.cultivoId;
+        cleanData.ingresos = 0;
       }
       if ((data.tipo === 'ganado' || data.tipo === 'leche') && data.ganadoId) {
         cleanData.ganadoId = data.ganadoId;
@@ -281,6 +305,7 @@ export default function RegistrosPage() {
       ingresos: registro.ingresos || 0,
       observaciones: registro.observaciones || '',
       cultivoId: registro.cultivoId || 0,
+      cosechaId: registro.cosechaId || undefined,
       ganadoId: registro.ganadoId || 0,
     });
     setModalOpen(true);
@@ -300,6 +325,7 @@ export default function RegistrosPage() {
       ingresos: 0,
       observaciones: '',
       cultivoId: 0,
+      cosechaId: undefined,
       ganadoId: 0,
     });
   };
@@ -382,20 +408,26 @@ export default function RegistrosPage() {
       label: 'Acciones',
       render: (_: any, row: Registro) => (
         <div className="flex space-x-2">
-          <button
-            onClick={() => handleEdit(row)}
-            className="text-blue-600 hover:text-blue-800"
-            title="Editar"
-          >
-            <FiEdit />
-          </button>
-          <button
-            onClick={() => handleDelete(row.id)}
-            className="text-red-600 hover:text-red-800"
-            title="Eliminar"
-          >
-            <FiTrash2 />
-          </button>
+          {row.cosecha?.estado === 'culminada' ? (
+            <span className="text-xs text-gray-500" title="El registro queda protegido porque su cosecha fue culminada">Cosecha cerrada</span>
+          ) : (
+            <>
+              <button
+                onClick={() => handleEdit(row)}
+                className="text-blue-600 hover:text-blue-800"
+                title="Editar"
+              >
+                <FiEdit />
+              </button>
+              <button
+                onClick={() => handleDelete(row.id)}
+                className="text-red-600 hover:text-red-800"
+                title="Eliminar"
+              >
+                <FiTrash2 />
+              </button>
+            </>
+          )}
         </div>
       ),
     },
@@ -748,15 +780,18 @@ export default function RegistrosPage() {
               />
 
               {watchTipo === 'cultivo' && (
-                <Select
-                  label="Cultivo Relacionado"
-                  error={errors.cultivoId?.message}
-                  options={filteredCultivos.map((c) => ({
-                    value: c.id,
-                    label: `${c.nombre} (${c.tipo})`,
-                  }))}
-                  {...register('cultivoId', { valueAsNumber: true })}
-                />
+                <>
+                  <Select
+                    label="Cultivo Relacionado"
+                    error={errors.cultivoId?.message}
+                    options={filteredCultivos.map((c) => ({
+                      value: c.id,
+                      label: `${c.nombre} (${c.tipo})`,
+                    }))}
+                    {...register('cultivoId', { valueAsNumber: true })}
+                  />
+                  <p className="text-sm text-gray-600 md:col-span-2">Los productos y costos pertenecen directamente al cultivo. Los ingresos se registran al confirmar el cierre económico de una cosecha.</p>
+                </>
               )}
 
               {(watchTipo === 'ganado' || watchTipo === 'leche') && (
@@ -804,14 +839,14 @@ export default function RegistrosPage() {
                 {...register('costo', { valueAsNumber: true })}
               />
 
-              <Input
+              {watchTipo !== 'cultivo' && <Input
                 label="Ingresos ($)"
                 type="number"
                 step="0.01"
                 error={errors.ingresos?.message}
                 placeholder="0.00"
                 {...register('ingresos', { valueAsNumber: true })}
-              />
+              />}
             </div>
 
             <Input
@@ -837,5 +872,19 @@ export default function RegistrosPage() {
         </Modal>
       </DashboardLayout>
     </ProtectedRoute>
+  );
+}
+
+export default function RegistrosPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center min-h-screen bg-gray-50">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>
+        </div>
+      }
+    >
+      <RegistrosContent />
+    </Suspense>
   );
 }

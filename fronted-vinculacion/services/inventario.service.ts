@@ -2,7 +2,6 @@ import api from '@/lib/axios';
 import { getFincaActivaId } from '@/utils/fincaActiva';
 
 const prefix = '/inventario';
-
 const buildFincaConfig = (fincaId?: number | string | null) => {
   const activeFincaId = fincaId ?? getFincaActivaId();
   if (!activeFincaId) return undefined;
@@ -36,4 +35,23 @@ export const inventarioService = {
       )
     ).data;
   },
+  consumirEnCultivo: async (
+    data: {
+      cultivoId: number;
+      cosechaId?: number;
+      productoInventarioId: number;
+      cantidad: number;
+      unidad: string;
+      fecha: string;
+      observaciones?: string;
+    },
+    fincaId?: number | string | null
+  ) =>
+    (
+      await api.post(
+        `${prefix}/consumos/cultivo`,
+        data,
+        buildFincaConfig(fincaId)
+      )
+    ).data,
 };

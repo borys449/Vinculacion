@@ -3,6 +3,7 @@ import api from '@/lib/axios';
 export type ModoEquipoFinca = 'solo' | 'con_trabajadores';
 export type ModoGestionFinca = 'basico' | 'avanzado';
 export type UnidadAreaFinca = 'metros' | 'hectareas' | 'kilometros';
+export type UnidadArea = UnidadAreaFinca;
 
 export interface Lote {
   id: number;

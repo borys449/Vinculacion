@@ -19,3 +19,4 @@ node_modules
 # Variables locales del backend
 backend-vinculacion/.env
 fronted-vinculacion/.env.local
+backend-vinculacion/uploads/

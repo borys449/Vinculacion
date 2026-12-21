@@ -13,9 +13,33 @@ const {
   actualizarCultivo,
   eliminarCultivo,
 } = require('../controllers/cultivoController');
+const uploadCultivoImage = require('../middleware/cultivoImageUpload');
+const {
+  obtenerImagenesCultivo,
+  seleccionarPortadaCultivo,
+  agregarImagenCultivo,
+  obtenerArchivoImagen,
+} = require('../controllers/cultivoImagenController');
+const {
+  obtenerHistorialCosechas,
+  obtenerCosechasCultivo,
+  registrarCosecha,
+  actualizarCosecha,
+  solicitarCierreCosecha,
+} = require('../controllers/cosechaController');
 
 router.use(protect);
 router.use(autorizarArea('cultivos'));
+
+router.get('/historial-cosechas', obtenerHistorialCosechas);
+router.put('/cosechas/:cosechaId/culminar', solicitarCierreCosecha);
+router.put('/cosechas/:cosechaId', actualizarCosecha);
+router.get('/imagenes/:imagenId/archivo', obtenerArchivoImagen);
+router.get('/:id/imagenes', obtenerImagenesCultivo);
+router.put('/:id/portada', seleccionarPortadaCultivo);
+router.post('/:id/imagenes', uploadCultivoImage, agregarImagenCultivo);
+router.get('/:id/cosechas', obtenerCosechasCultivo);
+router.post('/:id/cosechas', registrarCosecha);
 
 router
   .route('/')
@@ -25,7 +49,7 @@ router
 router
   .route('/:id')
   .get(validateId, validate, obtenerCultivo)
-  .put([validateId, ...validateCultivo], validate, actualizarCultivo)
+  .put(validateId, validate, actualizarCultivo)
   .delete(validateId, validate, eliminarCultivo);
 
 module.exports = router;
