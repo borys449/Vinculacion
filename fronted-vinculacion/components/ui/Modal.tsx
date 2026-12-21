@@ -9,7 +9,11 @@ interface ModalProps {
   title: string;
   children: ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
+  elevated?: boolean;
 }
+
+let modalesAbiertos = 0;
+let overflowAnterior = '';
 
 export default function Modal({
   isOpen,
@@ -17,15 +21,18 @@ export default function Modal({
   title,
   children,
   size = 'md',
+  elevated = false,
 }: ModalProps) {
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return;
+    if (modalesAbiertos === 0) {
+      overflowAnterior = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
     }
+    modalesAbiertos += 1;
     return () => {
-      document.body.style.overflow = 'unset';
+      modalesAbiertos -= 1;
+      if (modalesAbiertos === 0) document.body.style.overflow = overflowAnterior;
     };
   }, [isOpen]);
 
@@ -39,7 +46,7 @@ export default function Modal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto">
+    <div className={`fixed inset-0 overflow-y-auto ${elevated ? 'z-[70]' : 'z-50'}`} role="dialog" aria-modal="true" aria-label={title}>
       {/* Overlay */}
       <div
         className="fixed inset-0 backdrop-blur-sm bg-black/20 transition-opacity"
