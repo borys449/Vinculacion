@@ -1,6 +1,17 @@
 import api from '@/lib/axios';
 import { getFincaActivaId } from '@/utils/fincaActiva';
 
+export interface RegistroCultivo {
+  id: number;
+  categoria: string;
+  descripcion: string;
+  fecha: string;
+  cantidad?: number | null;
+  unidad?: string | null;
+  costo?: number | null;
+  observaciones?: string | null;
+}
+
 export interface Cultivo {
   id: number;
   nombre: string;
@@ -28,7 +39,7 @@ export interface Cultivo {
   tipoPlanta?: string;
   lote?: { id: number; nombre: string; tipo: 'agricultura' | 'ganaderia' };
   cosechas?: Cosecha[];
-  registros?: any[];
+  registros?: RegistroCultivo[];
   areaHectareas?: number;
 }
 
