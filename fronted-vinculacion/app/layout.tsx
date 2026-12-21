@@ -1,11 +1,8 @@
 import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
 import './globals.css';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from '@/context/AuthContext';
 import { ThemeProvider } from '@/context/ThemeContext';
-
-const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
   title: 'Finca LODANA - Sistema de Gestión Agropecuaria',
@@ -35,7 +32,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${inter.className} transition-colors duration-300`}>
+      <body className="transition-colors duration-300">
         <ThemeProvider>
           <AuthProvider>
             <Toaster position="top-right" />
