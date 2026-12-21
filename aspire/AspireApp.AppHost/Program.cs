@@ -9,8 +9,8 @@ var postgres = builder.AddPostgres("postgres-db")
 // Servidor Backend Express (NodeJS)
 var backend = builder.AddNpmApp("backend", "../../backend-vinculacion", "dev")
                      .WithReference(postgres)
-                     .WithHttpEndpoint(port: 3000, targetPort: 3000, name: "http")
-                     .WithEnvironment("PORT", "3000")
+                     .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http")
+                     .WithEnvironment("PORT", "8080")
                      .WithEnvironment("NODE_ENV", "development");
 
 // Servidor Frontend Next.js (NodeJS)

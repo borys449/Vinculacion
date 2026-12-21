@@ -38,7 +38,7 @@ pnpm install
 Crea un archivo `.env` en la raíz del proyecto con el siguiente contenido:
 
 ```env
-PORT=3000
+PORT=8080
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=finca_lodana
@@ -67,7 +67,7 @@ npm run dev
 npm start
 ```
 
-El servidor estará disponible en `http://localhost:3000`
+El servidor estará disponible en `http://localhost:8080`
 
 ## 📁 Estructura del Proyecto
 
@@ -146,7 +146,7 @@ Authorization: Bearer <tu_token>
 ### Registrar Usuario
 
 ```javascript
-POST http://localhost:3000/api/auth/registro
+POST http://localhost:8080/api/auth/registro
 Content-Type: application/json
 
 {
@@ -164,7 +164,7 @@ Content-Type: application/json
 ### Login
 
 ```javascript
-POST http://localhost:3000/api/auth/login
+POST http://localhost:8080/api/auth/login
 Content-Type: application/json
 
 {
@@ -177,7 +177,7 @@ Content-Type: application/json
 ### Crear Cultivo
 
 ```javascript
-POST http://localhost:3000/api/cultivos
+POST http://localhost:8080/api/cultivos
 Authorization: Bearer <token>
 Content-Type: application/json
 

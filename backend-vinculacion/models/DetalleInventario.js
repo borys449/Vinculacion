@@ -8,6 +8,7 @@ module.exports = sequelize.define('DetalleInventario', {
   registroProduccionId: { type: DataTypes.INTEGER, allowNull: true },
   ganadoId: { type: DataTypes.INTEGER, allowNull: true },
   cultivoDestinoId: { type: DataTypes.INTEGER, allowNull: true },
+  cosechaDestinoId: { type: DataTypes.INTEGER, allowNull: true },
   ganadoDestinoId: { type: DataTypes.INTEGER, allowNull: true },
   nombreSnapshot: { type: DataTypes.STRING(180), allowNull: false },
   categoriaSnapshot: { type: DataTypes.STRING(40), allowNull: true },

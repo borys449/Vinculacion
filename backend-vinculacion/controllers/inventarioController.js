@@ -2,7 +2,7 @@ const { Op } = require('sequelize');
 const {
   sequelize, ProductoInventario, MovimientoInventario, DetalleInventario,
   Registro, Cultivo, Ganado, Lote, Usuario, CategoriaFinanciera, MovimientoFinanciero, DetalleMovimiento,
-  CicloProductivo, AsignacionFinanciera, Producto,
+  CicloProductivo, AsignacionFinanciera, Producto, Cosecha,
 } = require('../models');
 
 const {
@@ -46,6 +46,80 @@ exports.obtenerInventarios = async (req, res) => {
     const [insumos, produccion, animales] = await Promise.all([saldosInsumos(fincaId), fuentesProduccion(fincaId), animalesDisponibles(fincaId)]);
     const ganadoDisponible = animales.map((a) => ({ id: `ganado-${a.id}`, fuente: 'ganado', ganadoId: a.id, nombre: a.identificacion, categoria: a.proposito || a.tipo, cantidadDisponible: Math.max(1, Number(a.get('cantidad') || 1)), unidad: 'animal', lote: a.lote?.nombre || null, origen: `${a.tipo}${a.raza ? ` · ${a.raza}` : ''}` }));
     res.json({ success: true, data: { insumos, produccion: [...produccion, ...ganadoDisponible] } });
+  } catch (e) { res.status(e.status || 400).json({ success: false, message: e.message }); }
+};
+
+exports.consumirInsumoEnCultivo = async (req, res) => {
+  try {
+    const fincaId = await resolverFincaIdConAcceso(req);
+    const cultivoId = Number(req.body.cultivoId);
+    const cosechaId = req.body.cosechaId ? Number(req.body.cosechaId) : null;
+    const productoId = Number(req.body.productoInventarioId);
+    const cantidad = Number(req.body.cantidad);
+    const fecha = String(req.body.fecha || new Date().toISOString().slice(0, 10));
+    if (!Number.isSafeInteger(cultivoId) || cultivoId <= 0 || !Number.isSafeInteger(productoId) || productoId <= 0 || !Number.isFinite(cantidad) || cantidad <= 0) {
+      throw fail('Selecciona un cultivo, un producto y una cantidad válida mayor a cero.');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(`${fecha}T00:00:00Z`))) throw fail('La fecha del consumo no es válida.');
+
+    const movimiento = await sequelize.transaction(async (transaction) => {
+      const cultivo = await Cultivo.findOne({
+        where: { id: cultivoId, fincaId },
+        include: [{ model: Lote, as: 'lote', where: { tipo: 'agricultura' }, required: true }],
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!cultivo) throw fail('El cultivo no existe en la finca seleccionada o no es agrícola.', 404);
+      if (cultivo.estado === 'completado') throw fail('El cultivo está completado y solo se permite consultar su información.', 409);
+      let cosecha = null;
+      if (cosechaId) {
+        if (cultivo.estado !== 'cosecha') throw fail('Solo puedes asociar un gasto a una cosecha mientras el cultivo está en etapa cosecha.', 409);
+        cosecha = await Cosecha.findOne({ where: { id: cosechaId, cultivoId: cultivo.id, fincaId, estado: 'en_curso' }, transaction, lock: transaction.LOCK.UPDATE });
+        if (!cosecha) throw fail('La cosecha seleccionada no está en curso o no pertenece a este cultivo.');
+      }
+
+      const producto = await ProductoInventario.findOne({ where: { id: productoId, fincaId, activo: true }, transaction, lock: transaction.LOCK.UPDATE });
+      if (!producto) throw fail('El producto no existe en el inventario activo de esta finca.', 404);
+
+      const detalles = await DetalleInventario.findAll({
+        where: { productoInventarioId: producto.id },
+        include: [{ model: MovimientoInventario, as: 'movimiento', where: { fincaId, tipo: { [Op.in]: ['compra', 'consumo'] } }, attributes: ['tipo'], required: true }],
+        transaction,
+      });
+      let existencia = 0;
+      let valorInventario = 0;
+      for (const detalle of detalles) {
+        const signo = detalle.movimiento.tipo === 'consumo' ? -1 : 1;
+        existencia += signo * num(detalle.cantidad);
+        valorInventario += signo * num(detalle.importeLinea);
+      }
+      existencia = redondear(Math.max(0, existencia), 3);
+      valorInventario = redondear(Math.max(0, valorInventario), 2);
+      if (cantidad > existencia + 0.0001) throw fail(`Existencia insuficiente de ${producto.nombre}: hay ${existencia} ${producto.unidad}.`);
+      if (String(req.body.unidad || producto.unidad) !== producto.unidad) throw fail(`La unidad debe coincidir con el inventario: ${producto.unidad}.`);
+
+      const costoUnitarioPromedio = existencia > 0 ? valorInventario / existencia : 0;
+      const costo = redondear(cantidad * costoUnitarioPromedio, 2);
+      const cabecera = await MovimientoInventario.create({
+        fincaId, tipo: 'consumo', fecha, descripcion: `Uso de ${producto.nombre} en ${cultivo.nombre}`,
+        importeTotal: costo, registradoPorId: req.usuario.id,
+      }, { transaction });
+      const detalle = await DetalleInventario.create({
+        movimientoId: cabecera.id, productoInventarioId: producto.id, cultivoDestinoId: cultivo.id, cosechaDestinoId: cosecha?.id || null,
+        nombreSnapshot: producto.nombre, categoriaSnapshot: producto.categoria, cantidad,
+        unidad: producto.unidad, precioUnitario: redondear(costoUnitarioPromedio, 4), importeLinea: costo,
+      }, { transaction });
+      await Registro.create({
+        tipo: 'cultivo', categoria: `Uso de inventario: ${producto.nombre}`,
+        descripcion: `Consumo de ${cantidad} ${producto.unidad} de ${producto.nombre} en el cultivo ${cultivo.nombre}${cosecha ? `, cosecha iniciada el ${cosecha.fechaInicio}` : ''}.`,
+        fecha, cantidad, unidad: ['kg', 'toneladas', 'litros', 'unidades', 'metros', 'hectareas'].includes(producto.unidad) ? producto.unidad : 'otro',
+        costo, ingresos: 0, observaciones: req.body.observaciones || null,
+        cultivoId: cultivo.id, cosechaId: cosecha?.id || null, loteId: cultivo.loteId, fincaId, registradoPorId: req.usuario.id,
+      }, { transaction });
+      await cabecera.update({ importeTotal: costo }, { transaction });
+      return { movimiento: cabecera, detalle, existenciaRestante: redondear(existencia - cantidad, 3), costoUnitarioPromedio: redondear(costoUnitarioPromedio, 4), costo };
+    });
+    res.status(201).json({ success: true, message: 'Consumo registrado, descontado del inventario y asignado al lote.', data: movimiento });
   } catch (e) { res.status(e.status || 400).json({ success: false, message: e.message }); }
 };
 

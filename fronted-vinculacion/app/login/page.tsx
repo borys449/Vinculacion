@@ -39,9 +39,9 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      await login(data as any);
-    } catch (err: any) {
-      setGeneralError(err.message || 'Error al iniciar sesión');
+      await login(data);
+    } catch (err: unknown) {
+      setGeneralError(err instanceof Error ? err.message : 'Error al iniciar sesión');
     } finally {
       setLoading(false);
     }
@@ -98,6 +98,7 @@ export default function LoginPage() {
                 </div>
                 <input
                   type="text"
+                  suppressHydrationWarning
                   placeholder="Email o Cédula"
                   className={`block w-full pl-10 pr-3 py-3 border rounded-xl focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all duration-200 bg-gray-50 hover:bg-white text-gray-900 placeholder-gray-400 text-base ${
                     errors.user ? 'border-red-400 focus:ring-red-500' : 'border-gray-300'
@@ -120,6 +121,7 @@ export default function LoginPage() {
                 </div>
                 <input
                   type="password"
+                  suppressHydrationWarning
                   placeholder="••••••••"
                   className={`block w-full pl-10 pr-3 py-3 border rounded-xl focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all duration-200 bg-gray-50 hover:bg-white text-gray-900 placeholder-gray-400 text-base ${
                     errors.password ? 'border-red-400 focus:ring-red-500' : 'border-gray-300'
@@ -134,6 +136,7 @@ export default function LoginPage() {
 
             <button
               type="submit"
+              suppressHydrationWarning
               disabled={loading}
               className="w-full mt-6 bg-linear-to-r from-green-600 to-emerald-600 text-white py-2.5 px-4 rounded-full font-semibold text-base shadow-lg hover:shadow-xl hover:from-green-700 hover:to-emerald-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
             >

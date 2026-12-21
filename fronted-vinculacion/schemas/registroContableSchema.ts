@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const registroContableSchema = z
   .object({
     tipo: z.enum(
-      ['cultivo', 'ganado', 'mantenimiento', 'produccion', 'venta', 'leche', 'otro'],
+      ['cultivo', 'ganado', 'mantenimiento', 'produccion', 'venta', 'leche', 'otro', 'lote'],
       { message: 'Tipo de registro no válido' }
     ),
     categoria: z.string().trim().min(1, 'La categoría es requerida'),
@@ -46,6 +46,12 @@ export const registroContableSchema = z
     
     cultivoId: z
       .number({ message: 'Selecciona un cultivo' })
+      .optional()
+      .or(z.literal(0))
+      .or(z.nan()),
+
+    cosechaId: z
+      .number({ message: 'Selecciona una cosecha' })
       .optional()
       .or(z.literal(0))
       .or(z.nan()),

@@ -1,4 +1,4 @@
-const { Registro, Usuario, Cultivo, Ganado, Lote, Finca } = require('../models');
+const { Registro, Usuario, Cultivo, Ganado, Lote, Finca, Cosecha } = require('../models');
 const { Op } = require('sequelize');
 
 const resolverFincaId = (req) => {
@@ -169,6 +169,7 @@ const obtenerIncludeRegistros = () => {
       required: false,
     },
     { model: Cultivo, as: 'cultivo', attributes: ['id', 'nombre'], required: false },
+    ...(Cosecha ? [{ model: Cosecha, as: 'cosecha', attributes: ['id', 'estado', 'fechaInicio', 'fechaCulminacion'], required: false }] : []),
     { model: Ganado, as: 'ganado', attributes: ['id', 'identificacion'], required: false },
   ];
   if (Lote) {
@@ -241,6 +242,21 @@ exports.crearRegistro = async (req, res) => {
       }
     }
 
+    if (datosCreacion.cultivoId) {
+      if (!datosCreacion.fincaId) return res.status(400).json({ success: false, message: 'El cultivo debe pertenecer a una finca.' });
+      const cultivo = await Cultivo.findOne({ where: { id: datosCreacion.cultivoId, fincaId: datosCreacion.fincaId } });
+      if (!cultivo) return res.status(400).json({ success: false, message: 'El cultivo seleccionado no pertenece a esta finca.' });
+      if (cultivo.estado === 'completado') return res.status(409).json({ success: false, message: 'El cultivo está completado y solo se permite consultar su información.' });
+      datosCreacion.tipo = 'cultivo';
+      datosCreacion.loteId = cultivo.loteId;
+      if (Number(datosCreacion.ingresos || 0) !== 0) {
+        return res.status(400).json({ success: false, message: 'Los ingresos del cultivo se registran al confirmar el cierre económico de una cosecha.' });
+      }
+    }
+
+    // Los asientos nuevos de gastos se asocian al cultivo, nunca a una cosecha.
+    delete datosCreacion.cosechaId;
+
     if (!datosCreacion.costo) datosCreacion.costo = 0;
     if (!datosCreacion.ingresos) datosCreacion.ingresos = 0;
     if (!datosCreacion.cantidad) datosCreacion.cantidad = 0;
@@ -268,8 +284,36 @@ exports.actualizarRegistro = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Registro no encontrado' });
     }
 
+    if (['Cierre económico de cosecha', 'Aporte de cosecha', 'Seguimiento de cosecha'].includes(registro.categoria)) {
+      return res.status(409).json({ success: false, message: 'Los registros de seguimiento de cosecha son históricos y no se pueden modificar.' });
+    }
+
+    if (registro.cultivoId) {
+      const cultivoActual = await Cultivo.findOne({ where: { id: registro.cultivoId, fincaId: registro.fincaId } });
+      if (cultivoActual?.estado === 'completado') return res.status(409).json({ success: false, message: 'No se pueden modificar movimientos de un cultivo completado.' });
+    }
+
+    const cultivoId = req.body.cultivoId ?? registro.cultivoId;
     const payloadUpdate = { ...req.body };
     delete payloadUpdate.fincaId;
+    payloadUpdate.cosechaId = null;
+
+    if (cultivoId) {
+      const cultivoWhere = { id: cultivoId };
+      if (registro.fincaId) cultivoWhere.fincaId = registro.fincaId;
+      const cultivo = await Cultivo.findOne({ where: cultivoWhere });
+      if (!cultivo) {
+        return res.status(400).json({ success: false, message: 'El cultivo seleccionado no pertenece a esta finca' });
+      }
+      if (cultivo.estado === 'completado' || (registro.cultivoId && Number(registro.cultivoId) !== Number(cultivo.id))) {
+        return res.status(409).json({ success: false, message: 'No se pueden modificar movimientos de un cultivo completado ni trasladarlos a otro cultivo.' });
+      }
+      payloadUpdate.tipo = 'cultivo';
+      payloadUpdate.loteId = cultivo.loteId;
+      if (Number(payloadUpdate.ingresos || 0) !== 0) {
+        return res.status(400).json({ success: false, message: 'Los ingresos del cultivo se registran al confirmar el cierre económico de una cosecha.' });
+      }
+    }
 
     await registro.update(payloadUpdate);
     res.status(200).json({ success: true, data: registro });
@@ -290,6 +334,15 @@ exports.eliminarRegistro = async (req, res) => {
 
     if (!registro) {
       return res.status(404).json({ success: false, message: 'Registro no encontrado' });
+    }
+
+    if (['Cierre económico de cosecha', 'Aporte de cosecha', 'Seguimiento de cosecha'].includes(registro.categoria)) {
+      return res.status(409).json({ success: false, message: 'Los registros de seguimiento de cosecha son históricos y no se pueden eliminar.' });
+    }
+
+    if (registro.cultivoId) {
+      const cultivo = await Cultivo.findOne({ where: { id: registro.cultivoId, fincaId: registro.fincaId } });
+      if (cultivo?.estado === 'completado') return res.status(409).json({ success: false, message: 'No se pueden eliminar movimientos de un cultivo completado.' });
     }
 
     await registro.destroy();

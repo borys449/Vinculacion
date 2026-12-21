@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { Suspense, useEffect, useState, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import ProtectedRoute from '@/components/ProtectedRoute';
@@ -17,7 +17,7 @@ import { getFincaActivaId, setFincaActivaId } from '@/utils/fincaActiva';
 import { FiEdit, FiTrash2, FiKey, FiEye, FiEyeOff } from 'react-icons/fi';
 import { format } from 'date-fns';
 
-export default function UsuariosPage() {
+function UsuariosContent() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -611,5 +611,19 @@ export default function UsuariosPage() {
         </Modal>
       </DashboardLayout>
     </ProtectedRoute>
+  );
+}
+
+export default function UsuariosPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center min-h-screen bg-gray-50">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-green-600"></div>
+        </div>
+      }
+    >
+      <UsuariosContent />
+    </Suspense>
   );
 }

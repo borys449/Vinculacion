@@ -8,6 +8,7 @@ import React, {
   ReactNode,
 } from 'react';
 import { useRouter } from 'next/navigation';
+import axios from 'axios';
 import {
   authService,
   LoginData,
@@ -53,12 +54,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         } else if (!savedUser) {
           setUser(null);
         }
-      } catch (error: any) {
-        const status = error?.response?.status;
+      } catch (error) {
+        const apiError = axios.isAxiosError(error) ? error : null;
+        const status = apiError?.response?.status;
         if (status === 401) {
           localStorage.removeItem('token');
           localStorage.removeItem('user');
           setUser(null);
+        } else if (!apiError?.response) {
+          console.warn('No se pudo verificar la sesión porque la API no está disponible.');
+        } else {
+          console.error('Error verificando autenticación:', error);
         }
       } finally {
         setLoading(false);
@@ -74,15 +80,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (response.success) {
         if (response.token) {
           localStorage.setItem('token', response.token);
+        } else {
+          localStorage.removeItem('token');
         }
         localStorage.setItem('user', JSON.stringify(response.data));
         setUser(response.data);
         router.replace('/fincas');
       }
-    } catch (error: any) {
-      throw new Error(
-        error.response?.data?.message || 'Error al iniciar sesión'
-      );
+    } catch (error: unknown) {
+      const apiError = axios.isAxiosError(error) ? error : null;
+      const message = (apiError?.response?.data as { message?: string } | undefined)?.message;
+      if (message) throw new Error(message);
+      if (!apiError?.response) {
+        throw new Error('No hay conexión con el servidor. El backend debe estar disponible en el puerto 8080.');
+      }
+      throw new Error('Error al iniciar sesión');
     }
   };
 
@@ -97,10 +109,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setUser(response.data);
         router.replace('/fincas');
       }
-    } catch (error: any) {
-      throw new Error(
-        error.response?.data?.message || 'Error al registrar usuario'
-      );
+    } catch (error: unknown) {
+      const apiError = axios.isAxiosError(error) ? error : null;
+      const message = (apiError?.response?.data as { message?: string } | undefined)?.message;
+      throw new Error(message || 'Error al registrar usuario');
     }
   };
 

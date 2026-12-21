@@ -24,7 +24,7 @@ export default function Button({
   const variantClasses = {
     primary: 'bg-green-600 hover:bg-green-700 text-white focus:ring-green-500',
     secondary:
-      'bg-gray-200 hover:bg-gray-300 text-gray-800 focus:ring-gray-500',
+      'bg-gray-200 hover:bg-gray-300 text-black focus:ring-gray-500',
     danger: 'bg-red-600 hover:bg-red-700 text-white focus:ring-red-500',
     success: 'bg-blue-600 hover:bg-blue-700 text-white focus:ring-blue-500',
   };
