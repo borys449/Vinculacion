@@ -91,7 +91,7 @@ app.use('/api/lotes', require('./routes/lotes'));
 // Ruta de prueba
 app.get('/', (req, res) => {
   res.json({
-    message: 'API Finca LODANA - Sistema de Gestión Agropecuaria',
+    message: 'API Sistema Contable Agropecuario',
     version: '2.0.0',
     database: 'PostgreSQL',
   });
@@ -138,7 +138,7 @@ if (process.env.NODE_ENV !== 'test') {
         console.log('======================================================\n');
       }
 
-      // 🚀 INICIALIZACIÓN DE FINCA BASE LODANA, PERÍMETRO Y VINCULACIÓN MULTI-TENANCY
+      // 🚀 INICIALIZACIÓN DE FINCA BASE, PERÍMETRO Y VINCULACIÓN MULTI-TENANCY
       try {
         const { initFincaBase } = require('./scripts/initFincaBase');
         await initFincaBase();

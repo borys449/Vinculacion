@@ -1,5 +1,5 @@
 /**
- * Utilidades geoespaciales y cartográficas para el Sistema de Finca LODANA
+ * Utilidades geoespaciales y cartográficas para el Sistema Contable Agropecuario
  * - Validaciones espaciales: contención dentro de finca, solapamiento entre lotes
  * - Snapping automático a bordes y vértices cercanos
  * - Cálculo de centroides, áreas aproximadas y bounding boxes
@@ -727,7 +727,7 @@ export function exportToKML(
   let kml = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
-    <name>${fincaNombre || 'Finca LODANA'} - Cartografía</name>
+    <name>${fincaNombre || 'Sistema Contable Agropecuario'} - Cartografía</name>
     <description>Cartografía Satelital, perímetro y lotes agrícolas y ganaderos de la finca.</description>
     
     <!-- Estilos -->

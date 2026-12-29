@@ -12,7 +12,7 @@ const Finca = sequelize.define(
     nombre: {
       type: DataTypes.STRING(255),
       allowNull: false,
-      defaultValue: 'Finca Lodana',
+      defaultValue: 'Sistema Contable Agropecuario',
     },
     ubicacion: {
       type: DataTypes.STRING(255),

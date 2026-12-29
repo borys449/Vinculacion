@@ -24,6 +24,7 @@ import {
   FiDollarSign,
   FiClock,
   FiFilter,
+  FiRepeat,
 } from 'react-icons/fi';
 import { useAuth } from '@/context/AuthContext';
 
@@ -420,18 +421,18 @@ function DashboardContent() {
                     </Link>
                   )}
                   <Link
-                    href="/registros"
+                    href="/movimientos"
                     className="flex items-center justify-center gap-2.5 px-4 py-3 bg-purple-50 hover:bg-purple-100 rounded-lg transition-colors border border-purple-100"
                   >
-                    <FiFileText className="h-5 w-5 text-purple-600 shrink-0" />
-                    <span className="text-sm font-semibold text-gray-800">Registros</span>
+                    <FiRepeat className="h-5 w-5 text-purple-600 shrink-0" />
+                    <span className="text-sm font-semibold text-gray-800">Movimientos</span>
                   </Link>
                   <Link
-                    href="/registros"
+                    href="/contabilidad"
                     className="flex items-center justify-center gap-2.5 px-4 py-3 bg-yellow-50 hover:bg-yellow-100 rounded-lg transition-colors border border-yellow-100"
                   >
-                    <FiTrendingUp className="h-5 w-5 text-yellow-600 shrink-0" />
-                    <span className="text-sm font-semibold text-gray-800">Reportes</span>
+                    <FiDollarSign className="h-5 w-5 text-yellow-600 shrink-0" />
+                    <span className="text-sm font-semibold text-gray-800">Contabilidad</span>
                   </Link>
                 </div>
               </div>

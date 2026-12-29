@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import {
   FiHome,
-  FiFileText,
   FiChevronLeft,
   FiChevronRight,
   FiDollarSign,
@@ -40,7 +39,6 @@ export default function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
       icon: GiCorn,
       show: isAdmin || isCultivos,
     },
-    { name: 'Reportes', href: '/registros', icon: FiFileText, show: true },
     { name: 'Movimientos', href: '/movimientos', icon: FiRepeat, show: true },
     { name: 'Contabilidad', href: '/contabilidad', icon: FiDollarSign, show: true },
   ].filter((item) => item.show);

@@ -18,7 +18,7 @@ describe('server.js', () => {
 
         expect(response.status).toBe(200);
         expect(response.body).toEqual({
-            message: 'API Finca LODANA - Sistema de Gestión Agropecuaria',
+            message: 'API Sistema Contable Agropecuario',
             version: '2.0.0',
             database: 'PostgreSQL',
         });

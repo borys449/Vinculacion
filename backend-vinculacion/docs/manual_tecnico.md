@@ -1,8 +1,8 @@
-# Manual Técnico - Finca LODANA Backend
+# Manual Técnico - Sistema Contable Agropecuario Backend
 
 ## Objetivo
 
-Documentar la arquitectura técnica, los componentes principales y la estrategia de despliegue del backend de Finca LODANA.
+Documentar la arquitectura técnica, los componentes principales y la estrategia de despliegue del backend de Sistema Contable Agropecuario.
 
 ## Arquitectura
 

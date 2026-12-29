@@ -1,6 +1,6 @@
-# Finca LODANA - Sistema de Gestión Agropecuaria
+# Sistema Contable Agropecuario
 
-Sistema web completo para la gestión de registros del sector agropecuario, desarrollado para la Finca LODANA.
+Sistema web completo para la gestión contable y de registros del sector agropecuario.
 
 ## 🚀 Características
 
@@ -218,5 +218,5 @@ ISC
 
 ---
 
-Desarrollado para Finca LODANA - Sistema de Gestión Universitaria
+Desarrollado para Sistema Contable Agropecuario - Sistema de Gestión Universitaria
 Actualizacion

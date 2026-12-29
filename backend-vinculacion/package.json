@@ -1,11 +1,11 @@
 {
   "name": "finca-lodana-backend",
   "version": "1.0.0",
-  "description": "Backend para sistema de gesti\u00f3n agropecuaria Finca LODANA",
+  "description": "Backend para Sistema Contable Agropecuario",
   "main": "server.js",
   "scripts": {
-    "start": "node init && sequelize-cli db:migrate --config config/sequelize-cli.js && node server.js",
-    "dev": "node init && sequelize-cli db:migrate --config config/sequelize-cli.js && nodemon server.js",
+    "start": "sequelize-cli db:migrate --config config/sequelize-cli.js && node server.js",
+    "dev": "sequelize-cli db:migrate --config config/sequelize-cli.js && nodemon server.js",
     "test": "jest --runInBand",
     "db:create": "node scripts/createDatabase.js"
   },

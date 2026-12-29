@@ -5,9 +5,9 @@ import { AuthProvider } from '@/context/AuthContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 
 export const metadata: Metadata = {
-  title: 'Finca LODANA - Sistema de Gestión Agropecuaria',
+  title: 'Sistema Contable Agropecuario',
   description:
-    'Sistema contable para agricultores - Gestión de cultivos, ganado y registros',
+    'Sistema contable para agricultores - Gestión de cultivos, ganado y contabilidad',
 };
 
 export default function RootLayout({

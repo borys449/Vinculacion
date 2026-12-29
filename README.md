@@ -1,6 +1,6 @@
-# 🌾 Sistema de Gestión Agropecuaria - Finca LODANA
+# 🌾 Sistema Contable Agropecuario
 
-Bienvenido a la guía de instalación y ejecución del proyecto **Finca LODANA**. Esta guía está diseñada para que cualquier integrante del equipo pueda clonar, instalar dependencias, levantar la base de datos de manera automática y ejecutar el sistema completo (Backend y Frontend) **sin errores**.
+Bienvenido a la guía de instalación y ejecución del proyecto **Sistema Contable Agropecuario**. Esta guía está diseñada para que cualquier integrante del equipo pueda clonar, instalar dependencias, levantar la base de datos de manera automática y ejecutar el sistema completo (Backend y Frontend) **sin errores**.
 
 ---
 
